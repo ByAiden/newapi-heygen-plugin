@@ -1,12 +1,16 @@
-// HeyGen API v3 (developers.heygen.com): avatar videos on the Avatar III, IV
-// and V engines (a HeyGen avatar look, or any portrait photo on Avatar IV,
-// speaking a script or an audio track), video translation and lipsync. Each
-// job is one POST, polled at its own GET, and billed per second of output.
-const AVATAR_MODELS = ["heygen-avatar-iii", "heygen-avatar-iv", "heygen-avatar-v"];
+// HeyGen API v3 (developers.heygen.com): avatar videos on the Avatar III, IV,
+// V and Avatar 6 engines (a HeyGen avatar look, or any portrait photo on
+// Avatar IV and Avatar 6, speaking a script or an audio track), video
+// translation and lipsync. Each job is one POST, polled at its own GET, and
+// billed per second of output.
+const AVATAR6_MODELS = ["heygen-avatar-6", "heygen-avatar-6-turbo"];
+const AVATAR_MODELS = ["heygen-avatar-iii", "heygen-avatar-iv", "heygen-avatar-v"].concat(AVATAR6_MODELS);
 const TRANSLATE_MODEL = "heygen-video-translate";
 const LIPSYNC_MODEL = "heygen-lipsync";
 const ALL_MODELS = AVATAR_MODELS.concat([TRANSLATE_MODEL, LIPSYNC_MODEL]);
-const ENGINES = { "heygen-avatar-iii": "avatar_iii", "heygen-avatar-iv": "avatar_iv", "heygen-avatar-v": "avatar_v" };
+// Avatar 6 engines carry the model id itself.
+const ENGINES = { "heygen-avatar-iii": "avatar_iii", "heygen-avatar-iv": "avatar_iv", "heygen-avatar-v": "avatar_v", "heygen-avatar-6": "heygen-avatar-6", "heygen-avatar-6-turbo": "heygen-avatar-6-turbo" };
+const ENGINE_TYPES = ["avatar_iii", "avatar_iv", "avatar_v", "heygen-avatar-6", "heygen-avatar-6-turbo"];
 const DEFAULT_AVATAR_MODEL = "heygen-avatar-iv";
 
 const AVATAR_TYPES = ["digital_twin", "studio_avatar", "photo_avatar"];
@@ -15,6 +19,13 @@ const AVATAR_TYPES = ["digital_twin", "studio_avatar", "photo_avatar"];
 const RESERVED_AVATAR_TYPE = { "heygen-avatar-iii": "studio_avatar", "heygen-avatar-iv": "digital_twin", "heygen-avatar-v": "digital_twin" };
 
 const RESOLUTIONS = ["720p", "1080p", "4k"];
+// Avatar 6 renders 1080p or 2K, and only Avatar 6 renders 2K.
+const AVATAR6_RESOLUTIONS = ["1080p", "2k"];
+const REQUEST_RESOLUTIONS = ["720p", "1080p", "2k", "4k"];
+const DEFAULT_AVATAR6_RESOLUTION = "1080p";
+// The fast tier renders Avatar 6 sooner at twice the rate.
+const SERVICE_TIERS = ["default", "fast"];
+const MOTION_EXPRESSIVENESS = ["default", "less"];
 const ASPECT_RATIOS = ["16:9", "9:16", "4:5", "5:4", "1:1", "auto"];
 const FITS = ["contain", "cover"];
 const EXPRESSIVENESS = ["high", "medium", "low"];
@@ -41,10 +52,10 @@ export const meta = {
   "name": "HeyGen",
   "icon": "text:HG",
   "description": {
-    "en": "HeyGen avatar videos on the Avatar III, IV and V engines (avatar looks and talking photos driven by a script or audio), video translation and lipsync",
-    "zh": "HeyGen 数字人视频（Avatar III、IV、V 引擎，形象或照片由文案或音频驱动）、视频翻译与口型同步"
+    "en": "HeyGen avatar videos on the Avatar III, IV, V and Avatar 6 engines (avatar looks and talking photos driven by a script or audio), video translation and lipsync",
+    "zh": "HeyGen 数字人视频（Avatar III、IV、V 与 Avatar 6 引擎，形象或照片由文案或音频驱动）、视频翻译与口型同步"
   },
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": {
     "name": "ByAiden",
     "url": "https://github.com/ByAiden"
@@ -55,6 +66,8 @@ export const meta = {
     "heygen-avatar-iii",
     "heygen-avatar-iv",
     "heygen-avatar-v",
+    "heygen-avatar-6",
+    "heygen-avatar-6-turbo",
     "heygen-video-translate",
     "heygen-lipsync"
   ],
@@ -176,6 +189,96 @@ export const meta = {
           "facts": {
             "seconds": 30,
             "avatar_type": "photo_avatar"
+          }
+        }
+      ]
+    },
+    {
+      "models": [
+        "heygen-avatar-6",
+        "heygen-avatar-6-turbo"
+      ],
+      "schema": {
+        "seconds": {
+          "type": "number",
+          "unit": "second",
+          "description": {
+            "en": "Avatar video generation unit price",
+            "zh": "数字人视频生成单价"
+          }
+        },
+        "resolution": {
+          "enum": [
+            "1080p",
+            "2k"
+          ],
+          "description": {
+            "en": "Output resolution",
+            "zh": "输出分辨率"
+          },
+          "enumLabels": {
+            "1080p": {
+              "en": "1080p",
+              "zh": "1080p"
+            },
+            "2k": {
+              "en": "2K",
+              "zh": "2K"
+            }
+          }
+        },
+        "service_tier": {
+          "enum": [
+            "default",
+            "fast"
+          ],
+          "description": {
+            "en": "Service tier",
+            "zh": "服务档位"
+          },
+          "enumLabels": {
+            "default": {
+              "en": "Default",
+              "zh": "默认"
+            },
+            "fast": {
+              "en": "Fast",
+              "zh": "加速"
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "label": "1080p · 60s",
+          "facts": {
+            "seconds": 60,
+            "resolution": "1080p",
+            "service_tier": "default"
+          }
+        },
+        {
+          "label": "2K · 60s",
+          "facts": {
+            "seconds": 60,
+            "resolution": "2k",
+            "service_tier": "default"
+          }
+        },
+        {
+          "label": "1080p fast · 60s",
+          "facts": {
+            "seconds": 60,
+            "resolution": "1080p",
+            "service_tier": "fast"
+          }
+        },
+        {
+          "label": "2K fast · 60s",
+          "facts": {
+            "seconds": 60,
+            "resolution": "2k",
+            "service_tier": "fast"
           }
         }
       ]
@@ -350,7 +453,9 @@ export const meta = {
       "models": [
         "heygen-avatar-iii",
         "heygen-avatar-iv",
-        "heygen-avatar-v"
+        "heygen-avatar-v",
+        "heygen-avatar-6",
+        "heygen-avatar-6-turbo"
       ]
     }
   ]
@@ -499,7 +604,7 @@ function voiceSettings(value) {
 
 const VIDEO_FIELDS = [
   "model", "type", "avatar_id", "image", "script", "voice_id", "audio_url", "voice_settings", "title", "folder_id", "resolution", "aspect_ratio", "fit",
-  "background", "remove_background", "caption", "output_format", "brand_glossary_id", "motion_prompt", "expressiveness", "engine",
+  "background", "remove_background", "caption", "output_format", "brand_glossary_id", "motion_prompt", "expressiveness", "engine", "service_tier",
 ];
 
 // Validates a HeyGen avatar video body (type avatar or image) and keeps only
@@ -541,7 +646,8 @@ function videoRequest(source) {
     const text = optionalString(source[key], key, MAX_TEXT_FIELD);
     if (text) body[key] = text;
   }
-  if (present(source.resolution)) body.resolution = enumValue(source.resolution, "resolution", RESOLUTIONS);
+  if (present(source.resolution)) body.resolution = enumValue(source.resolution, "resolution", REQUEST_RESOLUTIONS);
+  if (present(source.service_tier)) body.service_tier = enumValue(source.service_tier, "service_tier", SERVICE_TIERS);
   if (present(source.aspect_ratio)) body.aspect_ratio = enumValue(source.aspect_ratio, "aspect_ratio", ASPECT_RATIOS);
   if (present(source.fit)) body.fit = enumValue(source.fit, "fit", FITS);
   if (present(source.output_format)) body.output_format = enumValue(source.output_format, "output_format", OUTPUT_FORMATS);
@@ -558,16 +664,21 @@ function videoRequest(source) {
   if (present(source.engine)) {
     const engine = plainObject(source.engine);
     if (!engine) throw new Error("engine must be an object");
-    rejectUnknown(engine, ["type", "reference_look_id", "more_blinking"], "engine");
+    rejectUnknown(engine, ["type", "reference_look_id", "more_blinking", "motion_expressiveness"], "engine");
     const out = {};
-    if (present(engine.type)) out.type = enumValue(engine.type, "engine.type", ["avatar_iii", "avatar_iv", "avatar_v"]);
+    if (present(engine.type)) out.type = enumValue(engine.type, "engine.type", ENGINE_TYPES);
     const reference = optionalString(engine.reference_look_id, "engine.reference_look_id", MAX_TEXT_FIELD);
     if (reference) out.reference_look_id = reference;
     const blinking = optionalBoolean(engine.more_blinking, "engine.more_blinking");
     if (blinking !== undefined) out.more_blinking = blinking;
+    if (present(engine.motion_expressiveness)) out.motion_expressiveness = enumValue(engine.motion_expressiveness, "engine.motion_expressiveness", MOTION_EXPRESSIVENESS);
     body.engine = out;
   }
   return { action: type === "image" ? "talking_photo" : "avatar_video", body: body };
+}
+
+function isAvatar6(model) {
+  return AVATAR6_MODELS.includes(model);
 }
 
 // The engine options each model takes, checked against the model the
@@ -575,12 +686,21 @@ function videoRequest(source) {
 function checkEngine(body, model) {
   const engine = ENGINES[model];
   const options = body.engine || {};
+  const six = isAvatar6(model);
   if (options.type && options.type !== engine) throw new Error("engine.type " + options.type + " does not match model " + model + "; use the model that names the engine");
-  if (body.type === "image" && model !== "heygen-avatar-iv") throw new Error("type image (talking photo) runs on heygen-avatar-iv only");
-  if (model !== "heygen-avatar-v" && (present(options.reference_look_id) || present(options.more_blinking)))
-    throw new Error("engine.reference_look_id and engine.more_blinking are only valid on heygen-avatar-v");
+  if (body.type === "image" && model !== "heygen-avatar-iv" && !six) throw new Error("type image (talking photo) runs on heygen-avatar-iv, heygen-avatar-6 and heygen-avatar-6-turbo only");
+  if (present(options.more_blinking) && model !== "heygen-avatar-v") throw new Error("engine.more_blinking is only valid on heygen-avatar-v");
+  if (present(options.reference_look_id) && model !== "heygen-avatar-v" && !six) throw new Error("engine.reference_look_id is only valid on heygen-avatar-v, heygen-avatar-6 and heygen-avatar-6-turbo");
+  if (present(options.motion_expressiveness) && !six) throw new Error("engine.motion_expressiveness is only valid on heygen-avatar-6 and heygen-avatar-6-turbo");
+  if (body.expressiveness && six) throw new Error("expressiveness is not accepted on " + model + "; use engine.motion_expressiveness");
   if (body.expressiveness && model !== "heygen-avatar-iv") throw new Error("expressiveness is only valid on heygen-avatar-iv");
   if (body.motion_prompt && model === "heygen-avatar-iii") throw new Error("motion_prompt is not supported on heygen-avatar-iii");
+  if (six) {
+    if (body.resolution && !AVATAR6_RESOLUTIONS.includes(body.resolution)) throw new Error("resolution on " + model + " must be one of " + AVATAR6_RESOLUTIONS.join(", "));
+  } else {
+    if (body.resolution === "2k") throw new Error("resolution 2k is only rendered by heygen-avatar-6 and heygen-avatar-6-turbo");
+    if (body.service_tier === "fast") throw new Error("service_tier fast is only valid on heygen-avatar-6 and heygen-avatar-6-turbo");
+  }
 }
 
 const MEDIA_FIELDS = ["keep_the_same_format", "enable_dynamic_duration", "disable_music_track", "enable_speech_enhancement", "enable_watermark"];
@@ -732,11 +852,22 @@ function spanSeconds(body) {
   return UNKNOWN_MEDIA_SECONDS;
 }
 
+// The two facts that price an Avatar 6 second: resolution and service tier.
+function avatar6Facts(source) {
+  const object = plainObject(source) || {};
+  return {
+    resolution: AVATAR6_RESOLUTIONS.includes(object.resolution) ? object.resolution : DEFAULT_AVATAR6_RESOLUTION,
+    service_tier: object.service_tier === "fast" ? "fast" : "default",
+  };
+}
+
 function reservedFacts(request, model) {
   const body = request.body;
   const kind = modelKind(model);
   if (kind === "video") {
     const seconds = body.script ? scriptSeconds(body.script, body.voice_settings && body.voice_settings.speed) : UNKNOWN_MEDIA_SECONDS;
+    // Avatar 6 has one price per resolution and tier, whatever the look.
+    if (isAvatar6(model)) return Object.assign({ seconds: seconds }, avatar6Facts(body));
     return { seconds: seconds, avatar_type: body.type === "image" ? "photo_avatar" : RESERVED_AVATAR_TYPE[model] };
   }
   if (kind === "translation") return { seconds: spanSeconds(body), mode: body.mode, audio_only: body.translate_audio_only === true };
@@ -889,13 +1020,14 @@ function statusPresenter(kind) {
 
 export const native = {
   // HeyGen's own POST /v3/videos body. The engine picks the model when the
-  // body names none; without either it is Avatar IV, HeyGen's default.
+  // body names none (an Avatar 6 engine type is its model id); without either
+  // it is Avatar IV, HeyGen's default.
   createVideo: function (ctx) {
     const body = jsonBody(ctx);
     let fallback = DEFAULT_AVATAR_MODEL;
     const engine = plainObject(body.engine);
     if (engine && present(engine.type)) {
-      const type = enumValue(engine.type, "engine.type", ["avatar_iii", "avatar_iv", "avatar_v"]);
+      const type = enumValue(engine.type, "engine.type", ENGINE_TYPES);
       fallback = AVATAR_MODELS.filter((name) => ENGINES[name] === type)[0];
     }
     const model = bodyModel(body, fallback, "video");
@@ -942,7 +1074,10 @@ export function buildSubmitRequest(ctx) {
   const model = upstreamModel(ctx);
   const request = requestFor(stripModel(ctx.requestBody || {}), model);
   const body = request.body;
-  if (modelKind(model) === "video" && body.type === "avatar") body.engine = Object.assign({}, body.engine, { type: ENGINES[model] });
+  // Avatar 6 has to be named on image requests too, and its resolution is
+  // sent even when it is the default, so what renders is what was reserved.
+  if (modelKind(model) === "video" && (body.type === "avatar" || isAvatar6(model))) body.engine = Object.assign({}, body.engine, { type: ENGINES[model] });
+  if (isAvatar6(model) && !body.resolution) body.resolution = DEFAULT_AVATAR6_RESOLUTION;
   // The upstream gateway picks the model, and its price, from the body.
   if (viaGateway(ctx)) body.model = model;
   return {
@@ -972,7 +1107,8 @@ export function parseSubmitResponse(ctx, resp) {
   if (!id) throw new Error("HeyGen did not return a job id");
   const result = { taskId: id, taskData: object };
   const body = ctx.requestBody || {};
-  if (kind === "video") result.state = body.type === "image" ? { avatar_type: "photo_avatar" } : { avatar_id: trimmed(body.avatar_id), lookups: 0 };
+  if (kind === "video" && isAvatar6(upstreamModel(ctx))) result.state = avatar6Facts(body);
+  else if (kind === "video") result.state = body.type === "image" ? { avatar_type: "photo_avatar" } : { avatar_id: trimmed(body.avatar_id), lookups: 0 };
   else result.state = { mode: MODES.includes(body.mode) ? body.mode : "speed", audio_only: body.translate_audio_only === true };
   return result;
 }
@@ -1044,6 +1180,12 @@ export function extractUsageOnComplete(task, result, body) {
   const seconds = Math.min(Math.ceil(duration), MAX_FACT_SECONDS);
   const model = upstreamModel(task);
   const kind = modelKind(model);
+  if (kind === "video" && isAvatar6(model)) {
+    // Without the stored request facts the reservation stands.
+    const kept = plainObject(task.state);
+    if (!kept || !AVATAR6_RESOLUTIONS.includes(kept.resolution)) return null;
+    return Object.assign({ seconds: seconds }, avatar6Facts(kept));
+  }
   if (kind === "video") return { seconds: seconds, avatar_type: settledAvatarType(task, result, model) };
   const state = plainObject(task.state) || {};
   const mode = MODES.includes(state.mode) ? state.mode : "speed";
@@ -1098,15 +1240,18 @@ function nearestRatio(width, height) {
 }
 
 // An OpenAI WIDTHxHEIGHT size picks the nearest HeyGen aspect ratio and the
-// resolution of its shorter side; a bare resolution is taken as it is.
-function sizeOptions(size) {
+// resolution of its shorter side (on Avatar 6, 1080p or 2k); a bare
+// resolution is taken as it is.
+function sizeOptions(size, six) {
   const text = trimmed(size).toLowerCase();
-  if (RESOLUTIONS.includes(text)) return { resolution: text };
+  if (REQUEST_RESOLUTIONS.includes(text)) return { resolution: text };
   const parts = text.replace("*", "x").split("x");
   const width = Number(parts[0]);
   const height = Number(parts[1]);
   if (parts.length !== 2 || !(width > 0) || !(height > 0)) throw new Error("size must be WIDTHxHEIGHT or one of " + RESOLUTIONS.join(", "));
   const shorter = Math.min(width, height);
+  // Avatar 6 renders 1080p at least, and 2K from a 1440 pixel short side.
+  if (six) return { aspect_ratio: nearestRatio(width, height), resolution: shorter >= 1440 ? "2k" : "1080p" };
   return { aspect_ratio: nearestRatio(width, height), resolution: shorter >= 2160 ? "4k" : shorter >= 1080 ? "1080p" : "720p" };
 }
 
@@ -1129,16 +1274,16 @@ function jsonField(value, name) {
 // animate (a talking photo), size the aspect ratio and resolution, plus
 // HeyGen's avatar_id, voice_id, audio_url and the other video fields. The
 // script sets the length, so seconds is refused.
-function openAIVideoRequest(req) {
+function openAIVideoRequest(req, model) {
   if (given(req.seconds) || given(req.duration)) throw new Error("seconds is not supported; the script or audio sets the video length");
   const source = {};
-  const passthrough = ["avatar_id", "voice_id", "audio_url", "title", "folder_id", "brand_glossary_id", "resolution", "aspect_ratio", "fit", "output_format", "motion_prompt", "expressiveness"];
+  const passthrough = ["avatar_id", "voice_id", "audio_url", "title", "folder_id", "brand_glossary_id", "resolution", "aspect_ratio", "fit", "output_format", "motion_prompt", "expressiveness", "service_tier"];
   for (const key of passthrough) {
     if (given(req[key])) source[key] = req[key];
   }
   if (given(req.prompt)) source.script = req.prompt;
   if (given(req.size)) {
-    const sized = sizeOptions(req.size);
+    const sized = sizeOptions(req.size, isAvatar6(model));
     if (!source.resolution) source.resolution = sized.resolution;
     if (!source.aspect_ratio && sized.aspect_ratio) source.aspect_ratio = sized.aspect_ratio;
   }
@@ -1202,8 +1347,8 @@ export const protocols = {
           req.input_reference = { type: "base64", media_type: files[0].mimeType.toLowerCase(), data: { __fileRef: files[0].ref, encoding: "base64" } };
         }
       }
-      const request = openAIVideoRequest(req);
       const model = protocolModel(ctx);
+      const request = openAIVideoRequest(req, model);
       if (AVATAR_MODELS.includes(model)) checkEngine(request.body, model);
       return submitIntent(ctx.model, request);
     },

@@ -1059,6 +1059,470 @@
         },
         "action": "lipsync"
       }
+    },
+    {
+      "name": "avatar 6 sends its engine and the default resolution",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "type": "avatar",
+            "avatar_id": "look_1",
+            "script": "Hello from the gateway, this is a test.",
+            "voice_id": "voice_1",
+            "model": "heygen-avatar-6"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "avatar_video",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-6",
+          "upstreamModel": "heygen-avatar-6"
+        }
+      ],
+      "expected": {
+        "url": "https://api.heygen.com/v3/videos",
+        "method": "POST",
+        "headers": {
+          "Accept": "application/json",
+          "X-Api-Key": "test-key",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "type": "avatar",
+          "avatar_id": "look_1",
+          "script": "Hello from the gateway, this is a test.",
+          "voice_id": "voice_1",
+          "engine": {
+            "type": "heygen-avatar-6"
+          },
+          "resolution": "1080p"
+        },
+        "action": "avatar_video"
+      }
+    },
+    {
+      "name": "avatar 6 turbo sends 2k and the fast tier",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "type": "avatar",
+            "avatar_id": "look_1",
+            "script": "Hello from the gateway, this is a test.",
+            "voice_id": "voice_1",
+            "resolution": "2k",
+            "service_tier": "fast",
+            "engine": {
+              "motion_expressiveness": "less"
+            },
+            "model": "heygen-avatar-6-turbo"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "avatar_video",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-6-turbo",
+          "upstreamModel": "heygen-avatar-6-turbo"
+        }
+      ],
+      "expected": {
+        "url": "https://api.heygen.com/v3/videos",
+        "method": "POST",
+        "headers": {
+          "Accept": "application/json",
+          "X-Api-Key": "test-key",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "type": "avatar",
+          "avatar_id": "look_1",
+          "script": "Hello from the gateway, this is a test.",
+          "voice_id": "voice_1",
+          "resolution": "2k",
+          "service_tier": "fast",
+          "engine": {
+            "motion_expressiveness": "less",
+            "type": "heygen-avatar-6-turbo"
+          }
+        },
+        "action": "avatar_video"
+      }
+    },
+    {
+      "name": "avatar 6 talking photo names its engine",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "type": "image",
+            "image": {
+              "type": "url",
+              "url": "https://example.com/p.jpg"
+            },
+            "script": "Hi there",
+            "voice_id": "voice_1",
+            "model": "heygen-avatar-6"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "talking_photo",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-6",
+          "upstreamModel": "heygen-avatar-6"
+        }
+      ],
+      "expected": {
+        "url": "https://api.heygen.com/v3/videos",
+        "method": "POST",
+        "headers": {
+          "Accept": "application/json",
+          "X-Api-Key": "test-key",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "type": "image",
+          "image": {
+            "type": "url",
+            "url": "https://example.com/p.jpg"
+          },
+          "script": "Hi there",
+          "voice_id": "voice_1",
+          "engine": {
+            "type": "heygen-avatar-6"
+          },
+          "resolution": "1080p"
+        },
+        "action": "talking_photo"
+      }
+    },
+    {
+      "name": "avatar 6 reserves seconds, resolution and tier",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "requestBody": {
+            "type": "avatar",
+            "avatar_id": "look_1",
+            "script": "Hello from the gateway, this is a test.",
+            "voice_id": "voice_1",
+            "model": "heygen-avatar-6"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "avatar_video",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-6",
+          "upstreamModel": "heygen-avatar-6"
+        }
+      ],
+      "expected": {
+        "seconds": 6,
+        "resolution": "1080p",
+        "service_tier": "default"
+      }
+    },
+    {
+      "name": "avatar 6 turbo reserves 2k on the fast tier",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "requestBody": {
+            "type": "avatar",
+            "avatar_id": "look_1",
+            "script": "Hello from the gateway, this is a test.",
+            "voice_id": "voice_1",
+            "resolution": "2k",
+            "service_tier": "fast",
+            "engine": {
+              "motion_expressiveness": "less"
+            },
+            "model": "heygen-avatar-6-turbo"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "avatar_video",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-6-turbo",
+          "upstreamModel": "heygen-avatar-6-turbo"
+        }
+      ],
+      "expected": {
+        "seconds": 6,
+        "resolution": "2k",
+        "service_tier": "fast"
+      }
+    },
+    {
+      "name": "avatar 6 submit keeps the priced facts",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "requestBody": {
+            "type": "avatar",
+            "avatar_id": "look_1",
+            "script": "Hello from the gateway, this is a test.",
+            "voice_id": "voice_1",
+            "resolution": "2k",
+            "service_tier": "fast",
+            "engine": {
+              "motion_expressiveness": "less"
+            },
+            "model": "heygen-avatar-6-turbo"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "avatar_video",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-6-turbo",
+          "upstreamModel": "heygen-avatar-6-turbo"
+        },
+        {
+          "statusCode": 200,
+          "headers": {},
+          "body": {
+            "data": {
+              "video_id": "vid_6",
+              "status": "pending"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "vid_6",
+        "taskData": {
+          "video_id": "vid_6",
+          "status": "pending"
+        },
+        "state": {
+          "resolution": "2k",
+          "service_tier": "fast"
+        }
+      }
+    },
+    {
+      "name": "avatar 6 settles on duration, resolution and tier",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "taskId": "vid_6",
+          "publicTaskId": "task_public",
+          "action": "avatar_video",
+          "model": "heygen-avatar-6-turbo",
+          "upstreamModel": "heygen-avatar-6-turbo",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "data": null,
+          "state": {
+            "resolution": "2k",
+            "service_tier": "fast"
+          }
+        },
+        {},
+        {
+          "data": {
+            "id": "vid_6",
+            "status": "completed",
+            "video_url": "https://files.heygen.ai/v.mp4",
+            "duration": 12.4
+          }
+        }
+      ],
+      "expected": {
+        "seconds": 13,
+        "resolution": "2k",
+        "service_tier": "fast"
+      }
+    },
+    {
+      "name": "new_api: avatar 6 goes to the middle gateway",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "type": "avatar",
+            "avatar_id": "look_1",
+            "script": "Hello from the gateway, this is a test.",
+            "voice_id": "voice_1",
+            "resolution": "2k",
+            "service_tier": "fast",
+            "engine": {
+              "motion_expressiveness": "less"
+            },
+            "model": "heygen-avatar-6"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "avatar_video",
+          "baseUrl": "https://middle.example",
+          "apiKey": "sk-middle",
+          "authHeader": "Bearer sk-middle",
+          "upstream": {
+            "kind": "new_api"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-6",
+          "upstreamModel": "heygen-avatar-6"
+        }
+      ],
+      "expected": {
+        "url": "https://middle.example/byaiden_heygen/v3/videos",
+        "method": "POST",
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer sk-middle",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "type": "avatar",
+          "avatar_id": "look_1",
+          "script": "Hello from the gateway, this is a test.",
+          "voice_id": "voice_1",
+          "resolution": "2k",
+          "service_tier": "fast",
+          "engine": {
+            "motion_expressiveness": "less",
+            "type": "heygen-avatar-6"
+          },
+          "model": "heygen-avatar-6"
+        },
+        "action": "avatar_video"
+      }
+    },
+    {
+      "name": "avatar 6 rejects 720p",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "type": "avatar",
+            "avatar_id": "look_1",
+            "script": "Hello from the gateway, this is a test.",
+            "voice_id": "voice_1",
+            "resolution": "720p",
+            "model": "heygen-avatar-6"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "avatar_video",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-6",
+          "upstreamModel": "heygen-avatar-6"
+        }
+      ],
+      "expectedError": "resolution on heygen-avatar-6 must be one of 1080p, 2k"
+    },
+    {
+      "name": "avatar iv rejects the fast tier",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "type": "avatar",
+            "avatar_id": "look_1",
+            "script": "Hello from the gateway, this is a test.",
+            "voice_id": "voice_1",
+            "service_tier": "fast",
+            "model": "heygen-avatar-iv"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "avatar_video",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "model": "heygen-avatar-iv",
+          "upstreamModel": "heygen-avatar-iv"
+        }
+      ],
+      "expectedError": "service_tier fast is only valid on heygen-avatar-6 and heygen-avatar-6-turbo"
     }
   ]
 }

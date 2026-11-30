@@ -96,7 +96,7 @@ test("talking photo runs on Avatar IV", () => {
   const request = plugin.buildSubmitRequest(driver(intent));
   assert.deepEqual(request.body, { type: "image", image: { type: "url", url: "https://x/p.jpg" }, script: "Hi", voice_id: "v", expressiveness: "high" });
   assert.equal(plugin.extractUsage(driver(intent)).avatar_type, "photo_avatar");
-  assert.throws(() => native.createVideo(json({ model: "heygen-avatar-v", image: "https://x/p.jpg", script: "Hi", voice_id: "v" })), /heygen-avatar-iv only/);
+  assert.throws(() => native.createVideo(json({ model: "heygen-avatar-v", image: "https://x/p.jpg", script: "Hi", voice_id: "v" })), /heygen-avatar-iv, heygen-avatar-6 and heygen-avatar-6-turbo only/);
 });
 
 test("video validation errors", () => {
@@ -351,6 +351,105 @@ test("new_api: translation and lipsync read the middle's presenters", () => {
   // A task the middle gateway failed reads as failed.
   const failed = native.lipsyncStatus({}, { task_id: "task_l", status: "FAILURE", fail_reason: "timeout", data: { data: { status: "processing" } } });
   assert.equal(plugin.parseTaskResult(query("heygen-lipsync", "lipsync", viaGateway), failed, {}).status, "FAILURE");
+});
+
+// Avatar 6: the engine type is the model id, 1080p or 2k, an optional fast
+// tier at twice the rate, and one price per resolution and tier.
+const SIX = { model: "heygen-avatar-6", avatar_id: "look_1", script: "Hello there, this is a short test script.", voice_id: "voice_1" };
+
+test("Avatar 6 sends its engine, the default resolution and the tier", () => {
+  const intent = native.createVideo(json(SIX));
+  assert.equal(intent.model, "heygen-avatar-6");
+  const request = plugin.buildSubmitRequest(driver(intent));
+  assert.equal(request.url, BASE + "/v3/videos");
+  assert.deepEqual(request.body, { type: "avatar", avatar_id: "look_1", script: SIX.script, voice_id: "voice_1", engine: { type: "heygen-avatar-6" }, resolution: "1080p" });
+  const full = native.createVideo(json(Object.assign({}, SIX, { model: "heygen-avatar-6-turbo", resolution: "2K", service_tier: "fast", motion_prompt: "Smile", engine: { motion_expressiveness: "less", reference_look_id: "look_2" } })));
+  assert.deepEqual(plugin.buildSubmitRequest(driver(full)).body, {
+    type: "avatar", avatar_id: "look_1", script: SIX.script, voice_id: "voice_1", resolution: "2k", service_tier: "fast", motion_prompt: "Smile",
+    engine: { reference_look_id: "look_2", motion_expressiveness: "less", type: "heygen-avatar-6-turbo" },
+  });
+  // The engine type picks the model when the body names none.
+  const byEngine = Object.assign({}, SIX, { engine: { type: "heygen-avatar-6-turbo" } });
+  delete byEngine.model;
+  assert.equal(native.createVideo(json(byEngine)).model, "heygen-avatar-6-turbo");
+  // An image request names the Avatar 6 engine too.
+  const photo = native.createVideo(json({ model: "heygen-avatar-6", image: "https://x/p.jpg", script: "Hi", voice_id: "v" }));
+  assert.equal(photo.action, "talking_photo");
+  assert.deepEqual(plugin.buildSubmitRequest(driver(photo)).body, { type: "image", image: { type: "url", url: "https://x/p.jpg" }, script: "Hi", voice_id: "v", engine: { type: "heygen-avatar-6" }, resolution: "1080p" });
+  // A mapped alias is checked against the model the channel sends.
+  const alias = native.createVideo(json(Object.assign({}, SIX, { model: "my-avatar", resolution: "2k" })));
+  assert.equal(plugin.buildSubmitRequest(driver(alias, { upstreamModel: "heygen-avatar-6" })).body.resolution, "2k");
+  assert.throws(() => plugin.buildSubmitRequest(driver(alias, { upstreamModel: "heygen-avatar-v" })), /2k is only rendered by/);
+});
+
+test("Avatar 6 validation errors", () => {
+  const bad = (extra, pattern) => assert.throws(() => native.createVideo(json(Object.assign({}, SIX, extra))), pattern);
+  bad({ resolution: "720p" }, /must be one of 1080p, 2k/);
+  bad({ resolution: "4k" }, /must be one of 1080p, 2k/);
+  bad({ service_tier: "standard" }, /service_tier must be one of default, fast/);
+  bad({ expressiveness: "high" }, /use engine.motion_expressiveness/);
+  bad({ engine: { more_blinking: true } }, /more_blinking is only valid on heygen-avatar-v/);
+  bad({ engine: { motion_expressiveness: "more" } }, /motion_expressiveness must be one of default, less/);
+  bad({ engine: { type: "avatar_v" } }, /does not match model/);
+  const old = (extra, pattern) => assert.throws(() => native.createVideo(json(Object.assign({}, AVATAR, extra))), pattern);
+  old({ resolution: "2k" }, /2k is only rendered by/);
+  old({ service_tier: "fast" }, /fast is only valid on heygen-avatar-6/);
+  old({ engine: { motion_expressiveness: "less" } }, /motion_expressiveness is only valid on/);
+  // The default tier is accepted everywhere.
+  assert.equal(native.createVideo(json(Object.assign({}, AVATAR, { service_tier: "default" }))).requestBody.service_tier, "default");
+});
+
+test("Avatar 6 reserves and settles on seconds, resolution and tier", () => {
+  const plain = native.createVideo(json(SIX));
+  const reserved = plugin.extractUsage(driver(plain));
+  assert.deepEqual(Object.keys(reserved).sort(), ["resolution", "seconds", "service_tier"]);
+  assert.equal(reserved.resolution, "1080p");
+  assert.equal(reserved.service_tier, "default");
+  assert.ok(reserved.seconds >= 4 && reserved.seconds <= 10, String(reserved.seconds));
+  const fast = native.createVideo(json({ model: "heygen-avatar-6-turbo", avatar_id: "l", audio_url: "https://x/a.mp3", resolution: "2k", service_tier: "fast" }));
+  assert.deepEqual(plugin.extractUsage(driver(fast)), { seconds: 300, resolution: "2k", service_tier: "fast" });
+  assert.equal(plugin.extractUsage(Object.assign(driver(plain), { usagePurpose: "billing_ratios" })), null);
+  // The submit keeps the priced facts; no look is read for Avatar 6.
+  const parsed = plugin.parseSubmitResponse(driver(fast), { statusCode: 200, headers: {}, body: { data: { video_id: "vid_6", status: "pending" } } });
+  assert.deepEqual(parsed.state, { resolution: "2k", service_tier: "fast" });
+  assert.deepEqual(plugin.parseSubmitResponse(driver(plain), { statusCode: 200, headers: {}, body: { data: { video_id: "vid_6" } } }).state, { resolution: "1080p", service_tier: "default" });
+  fetched.length = 0;
+  const running = plugin.parseTaskResult(query("heygen-avatar-6-turbo", "avatar_video", { state: parsed.state }), { data: { status: "processing" } }, { status: 200, headers: {} });
+  assert.deepEqual(running, { status: "IN_PROGRESS" });
+  assert.equal(fetched.length, 0);
+  const body = { data: { status: "completed", video_url: "https://cdn/v.mp4", duration: 12.4 } };
+  assert.deepEqual(plugin.extractUsageOnComplete(query("heygen-avatar-6-turbo", "avatar_video", { state: parsed.state }), {}, body), { seconds: 13, resolution: "2k", service_tier: "fast" });
+  assert.deepEqual(plugin.extractUsageOnComplete(query("heygen-avatar-6", "avatar_video", { state: { resolution: "1080p", service_tier: "default" } }), {}, body), { seconds: 13, resolution: "1080p", service_tier: "default" });
+  // Without the stored facts the reservation stands.
+  assert.equal(plugin.extractUsageOnComplete(query("heygen-avatar-6", "avatar_video"), {}, body), null);
+});
+
+test("Avatar 6 on the OpenAI video API maps size to 1080p or 2k", () => {
+  const ctx = (value, model) => Object.assign(json(value), { protocol: "openai_video", operation: "create", model: model || "heygen-avatar-6", stream: false });
+  const decode = (value, model) => protocols.openai_video.decodeRequest(ctx(Object.assign({ prompt: "Welcome aboard", avatar_id: "look_1", voice_id: "v" }, value), model)).requestBody;
+  assert.equal(decode({ size: "1280x720" }).resolution, "1080p");
+  assert.equal(decode({ size: "1920x1080" }).resolution, "1080p");
+  assert.equal(decode({ size: "1440x2560" }).resolution, "2k");
+  assert.equal(decode({ size: "1440x2560" }).aspect_ratio, "9:16");
+  assert.equal(decode({ size: "3840x2160" }).resolution, "2k");
+  assert.equal(decode({ size: "2k" }).resolution, "2k");
+  assert.equal(decode({ size: "1920x1080", service_tier: "fast" }).service_tier, "fast");
+  assert.equal(decode({ size: "2560x1440" }, "heygen-avatar-iv").resolution, "1080p");
+  assert.throws(() => decode({ size: "720p" }), /must be one of 1080p, 2k/);
+});
+
+test("new_api: Avatar 6 keeps its facts through the middle gateway", () => {
+  const intent = native.createVideo(json(Object.assign({}, SIX, { resolution: "2k", service_tier: "fast" })));
+  const request = plugin.buildSubmitRequest(driver(intent, viaGateway));
+  assert.equal(request.url, MIDDLE + "/" + meta.key + "/v3/videos");
+  assert.equal(request.body.model, "heygen-avatar-6");
+  const middle = native.createVideo(json(request.body));
+  assert.equal(middle.model, "heygen-avatar-6");
+  assert.deepEqual(plugin.extractUsage(driver(middle)), plugin.extractUsage(driver(intent, viaGateway)));
+  assert.deepEqual(plugin.buildSubmitRequest(driver(middle)).body, plugin.buildSubmitRequest(driver(intent)).body);
+  const created = native.videoCreated({}, { task_id: "task_mid", data: { data: { video_id: "vid_vendor", status: "pending" } } });
+  const parsed = plugin.parseSubmitResponse(driver(intent, viaGateway), { statusCode: 200, headers: {}, body: created });
+  assert.deepEqual(parsed.state, { resolution: "2k", service_tier: "fast" });
 });
 
 test("a missing ctx.upstream means the vendor", () => {

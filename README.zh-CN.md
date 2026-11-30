@@ -5,7 +5,7 @@ locale: zh-CN
 
 [English](README.md) | **简体中文**
 
-通过 [HeyGen API v3](https://developers.heygen.com/) 生成数字人视频：HeyGen 的数字人形象或任意人像照片，在 Avatar III、IV、V 引擎上朗读文案或对口型播放一段音频。插件还支持把视频翻译成另一种语言，以及把视频口型同步到新的音频。
+通过 [HeyGen API v3](https://developers.heygen.com/) 生成数字人视频：HeyGen 的数字人形象或任意人像照片，在 Avatar III、IV、V 或 Avatar 6 引擎上朗读文案或对口型播放一段音频。插件还支持把视频翻译成另一种语言，以及把视频口型同步到新的音频。
 
 插件使用 HeyGen 的 v3 接口。v1、v2 接口（`/v2/video/generate`、`/v1/video_status.get`）已于 2026 年 10 月 31 日停止支持，插件不再使用。
 
@@ -21,15 +21,17 @@ locale: zh-CN
 | 模型 | HeyGen 操作 |
 | --- | --- |
 | `heygen-avatar-iii` | `POST /v3/videos`，引擎 `avatar_iii` |
-| `heygen-avatar-iv` | `POST /v3/videos`，引擎 `avatar_iv`（HeyGen 默认引擎）；照片说话只支持此引擎 |
+| `heygen-avatar-iv` | `POST /v3/videos`，引擎 `avatar_iv`（HeyGen 默认引擎）；也支持照片说话 |
 | `heygen-avatar-v` | `POST /v3/videos`，引擎 `avatar_v` |
+| `heygen-avatar-6` | `POST /v3/videos`，引擎 `heygen-avatar-6`（Avatar 6 质量版）；1080p 或 2K，支持数字人形象和照片说话 |
+| `heygen-avatar-6-turbo` | `POST /v3/videos`，引擎 `heygen-avatar-6-turbo`（Avatar 6 Turbo，更快更便宜）；选项相同 |
 | `heygen-video-translate` | `POST /v3/video-translations` |
 | `heygen-lipsync` | `POST /v3/lipsyncs` |
 
 | 接口 | 功能 | 模型 |
 | --- | --- | --- |
-| `POST /v1/videos` | OpenAI 视频接口。`prompt` 是朗读文案；`avatar_id` 和 `voice_id` 指定形象和声音，或用 `input_reference`（URL 或 multipart 上传）提供一张人像做照片说话。`size` 决定画幅和分辨率。`audio_url` 可代替文案。 | 数字人模型 |
-| `POST /v3/videos` | HeyGen 原生请求体，`type` 为 `avatar` 或 `image`。未写 `model` 时由 `engine.type` 选择模型，都没有时默认 Avatar IV。 | 数字人模型 |
+| `POST /v1/videos` | OpenAI 视频接口。`prompt` 是朗读文案；`avatar_id` 和 `voice_id` 指定形象和声音，或用 `input_reference`（URL 或 multipart 上传）提供一张人像做照片说话。`size` 决定画幅和分辨率（Avatar 6 上短边不小于 1440 像素为 2K，其余为 1080p）。`audio_url` 可代替文案。 | 数字人模型 |
+| `POST /v3/videos` | HeyGen 原生请求体，`type` 为 `avatar` 或 `image`。未写 `model` 时由 `engine.type` 选择模型，都没有时默认 Avatar IV。Avatar 6 的 `resolution` 为 `1080p`（默认）或 `2k`，`service_tier` 为 `default` 或 `fast`，动作用 `motion_prompt` 和 `engine.motion_expressiveness`（`default` 或 `less`）控制，不接受顶层的 `expressiveness`。 | 数字人模型 |
 | `GET /v3/videos/{video_id}` | 查询数字人视频。 | 数字人模型 |
 | `POST /v3/video-translations` | HeyGen 翻译请求体，每个请求一个目标语言（`output_language`，或只含一项的 `output_languages`）。 | `heygen-video-translate` |
 | `GET /v3/video-translations/{video_translation_id}` | 查询翻译任务。 | `heygen-video-translate` |
@@ -44,7 +46,8 @@ HeyGen 路径同时在 `/byaiden_heygen` 前缀下提供。OpenAI 风格的视�
 
 HeyGen 所有操作都按输出秒数计费。插件上报以下用量：
 
-- 数字人模型：“数字人视频生成单价”（`seconds`）和“数字人类型”（`avatar_type`：`digital_twin`、`studio_avatar` 或 `photo_avatar`）。文案按估算的朗读时长预扣（约每秒 2.5 个英文单词或 4 个中日韩字符，按语速换算并留有余量）；音频预扣 300 秒。提交时还不知道形象类型，因此按该引擎最贵的类型预扣（Avatar III 为工作室数字人，IV、V 为数字分身；照片说话为照片数字人）。渲染期间插件通过 `GET /v3/avatars/looks/{id}` 读取形象类型，任务完成后按 HeyGen 返回的时长和实际类型结算。
+- Avatar III、IV、V：“数字人视频生成单价”（`seconds`）和“数字人类型”（`avatar_type`：`digital_twin`、`studio_avatar` 或 `photo_avatar`）。文案按估算的朗读时长预扣（约每秒 2.5 个英文单词或 4 个中日韩字符，按语速换算并留有余量）；音频预扣 300 秒。提交时还不知道形象类型，因此按该引擎最贵的类型预扣（Avatar III 为工作室数字人，IV、V 为数字分身；照片说话为照片数字人）。渲染期间插件通过 `GET /v3/avatars/looks/{id}` 读取形象类型，任务完成后按 HeyGen 返回的时长和实际类型结算。
+- Avatar 6（`heygen-avatar-6`、`heygen-avatar-6-turbo`）：“数字人视频生成单价”（`seconds`）、“输出分辨率”（`resolution`：`1080p` 或 `2k`）和“服务档位”（`service_tier`：`default` 或 `fast`）。HeyGen 对 Avatar 6 按分辨率和档位定价，与形象类型无关，因此不读取形象。秒数的预扣方式与其他数字人模型相同，完成后按返回时长结算；分辨率和档位取请求里的值（未填时为 1080p 和默认档）。加速档渲染最多快 2.5 倍，价格是默认档的 2 倍。
 - `heygen-video-translate`：“视频翻译单价”（`seconds`）、“翻译模式”（`mode`：`speed` 或 `precision`）和“是否仅翻译音频”（`audio_only`）。按 `start_time` 到 `end_time` 的区间预扣，没有 `end_time` 时预扣 300 秒，完成后按返回时长结算。
 - `heygen-lipsync`：“口型同步单价”（`seconds`）和“口型同步模式”（`mode`），预扣与结算方式同上。
 
@@ -66,6 +69,18 @@ u("avatar_type") == "photo_avatar" ? tier("photo", u("seconds") * 0.0385) : tier
 
 ```text
 tier("base", u("seconds") * 0.12)
+```
+
+`heygen-avatar-6`（API 后台价格页的每秒单价，2026 年 11 月：1080p $0.10，2K $0.145；加速档为 2 倍）：
+
+```text
+u("service_tier") == "fast" && u("resolution") == "2k" ? tier("2k fast", u("seconds") * 0.29) : u("service_tier") == "fast" ? tier("1080p fast", u("seconds") * 0.2) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.145) : tier("1080p", u("seconds") * 0.1)
+```
+
+`heygen-avatar-6-turbo`（每秒 1080p $0.05，2K $0.0875；加速档为 2 倍）：
+
+```text
+u("service_tier") == "fast" && u("resolution") == "2k" ? tier("2k fast", u("seconds") * 0.175) : u("service_tier") == "fast" ? tier("1080p fast", u("seconds") * 0.1) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.0875) : tier("1080p", u("seconds") * 0.05)
 ```
 
 `heygen-video-translate`（快速模式仅音频每分钟 $0.57，快速模式含口型 $0.81，精准模式 $1.50）：
@@ -107,14 +122,15 @@ curl https://your-gateway.example.com/v3/video-translations \
 
 外层网关把 HeyGen 原生请求发到第一个网关的 `/byaiden_heygen/v3/...` 路径，用令牌作为 Bearer 密钥，在那里轮询任务，并通过第一个网关的下载地址取回结果。请把第一个网关的服务器地址（`ServerAddress`）设成外层网关能访问的地址，下载地址由它生成。每个网关用自己的任务表达式向自己的用户计费，上面的表达式在两个网关上都适用。
 
-- 两个网关都按 HeyGen 返回的时长结算秒数。
+- 两个网关都按 HeyGen 返回的时长结算秒数。Avatar 6 在两个网关上按相同的分辨率和档位结算。
 - 第一个网关不提供 HeyGen 的形象列表，外层网关读不到形象类型，按预扣类型结算：Avatar III 为工作室数字人，IV 和 V 为数字分身。Avatar IV 和 V 上这与实际类型价格相同；Avatar III 上数字分身视频在外层网关按工作室数字人的价格计费。照片数字人始终按照片数字人计费。
 
 ## 限制
 
 - 媒体须为公开的 `http(s)` URL；照片说话的图片也可以是 base64 或 multipart 上传。HeyGen 的 `asset_id` 会被拒绝，因为它指向网关自己 HeyGen 账号中的文件。
 - `callback_url`、`callback_id`、`output_upload(s)` 和 `watermark` 会被拒绝，请轮询任务。
-- 单个数字人场景最长 30 分钟。不提供 Studio 多场景、电影感数字人、Video Agent、模板、HeyGen Video（`/v3/models/videos`）和 Avatar 6（`/v3/models/avatars`，仅限邀请）。
+- 单个数字人场景最长 30 分钟。不提供 Studio 多场景、电影感数字人、Video Agent、模板、HeyGen Video（`/v3/models/videos`）和 Avatar 6 的模型接口（`/v3/models/avatars`，参考照片或视频加语音）；Avatar 6 通过 `/v3/videos` 提供。
+- Avatar 6 只输出 `1080p` 或 `2k`，也只有 Avatar 6 能输出 `2k` 或使用 `service_tier` `fast`。形象的 `supported_api_engines` 里须列有 Avatar 6 引擎。
 - 每个翻译请求只对应一种目标语言，多种语言请分别提交。
 - 不能设置 `seconds`：视频时长由文案或音频决定。
 - 社区插件的原生路由只接受 `Authorization: Bearer` 形式的网关令牌。

@@ -6,7 +6,7 @@ translations:
 
 **English** | [简体中文](README.zh-CN.md)
 
-Generates avatar (digital human) videos through the [HeyGen API v3](https://developers.heygen.com/): a HeyGen avatar look, or any portrait photo, speaks a script or lip-syncs an audio track on the Avatar III, IV or V engine. It also translates videos into another language and re-syncs a video to new audio.
+Generates avatar (digital human) videos through the [HeyGen API v3](https://developers.heygen.com/): a HeyGen avatar look, or any portrait photo, speaks a script or lip-syncs an audio track on the Avatar III, IV, V or Avatar 6 engine. It also translates videos into another language and re-syncs a video to new audio.
 
 The plugin targets HeyGen's v3 API. The v1 and v2 endpoints (`/v2/video/generate`, `/v1/video_status.get`) passed their sunset on October 31, 2026 and are not used.
 
@@ -22,15 +22,17 @@ The plugin targets HeyGen's v3 API. The v1 and v2 endpoints (`/v2/video/generate
 | Model | HeyGen operation |
 | --- | --- |
 | `heygen-avatar-iii` | `POST /v3/videos` with engine `avatar_iii` |
-| `heygen-avatar-iv` | `POST /v3/videos` with engine `avatar_iv` (HeyGen's default engine); the only engine for talking photos |
+| `heygen-avatar-iv` | `POST /v3/videos` with engine `avatar_iv` (HeyGen's default engine); also animates talking photos |
 | `heygen-avatar-v` | `POST /v3/videos` with engine `avatar_v` |
+| `heygen-avatar-6` | `POST /v3/videos` with engine `heygen-avatar-6` (Avatar 6, the quality model); 1080p or 2K, avatar looks and talking photos |
+| `heygen-avatar-6-turbo` | `POST /v3/videos` with engine `heygen-avatar-6-turbo` (Avatar 6 Turbo, faster and cheaper); same options |
 | `heygen-video-translate` | `POST /v3/video-translations` |
 | `heygen-lipsync` | `POST /v3/lipsyncs` |
 
 | Endpoint | What it does | Models |
 | --- | --- | --- |
-| `POST /v1/videos` | OpenAI video API. `prompt` is the script; `avatar_id` and `voice_id` choose the look and voice, or `input_reference` (a URL or a multipart upload) is a portrait to animate as a talking photo. `size` sets the aspect ratio and resolution. `audio_url` replaces the script. | avatar models |
-| `POST /v3/videos` | HeyGen's own body, `type` `avatar` or `image`. Without `model`, `engine.type` picks the model, and Avatar IV is the default. | avatar models |
+| `POST /v1/videos` | OpenAI video API. `prompt` is the script; `avatar_id` and `voice_id` choose the look and voice, or `input_reference` (a URL or a multipart upload) is a portrait to animate as a talking photo. `size` sets the aspect ratio and resolution (on Avatar 6 a short side of 1440 pixels or more is 2K, anything smaller 1080p). `audio_url` replaces the script. | avatar models |
+| `POST /v3/videos` | HeyGen's own body, `type` `avatar` or `image`. Without `model`, `engine.type` picks the model, and Avatar IV is the default. On Avatar 6, `resolution` is `1080p` (default) or `2k`, `service_tier` is `default` or `fast`, and motion is set with `motion_prompt` and `engine.motion_expressiveness` (`default` or `less`); the top-level `expressiveness` is refused. | avatar models |
 | `GET /v3/videos/{video_id}` | Reads an avatar video. | avatar models |
 | `POST /v3/video-translations` | HeyGen's translation body, one target language per request (`output_language`, or `output_languages` with one entry). | `heygen-video-translate` |
 | `GET /v3/video-translations/{video_translation_id}` | Reads a translation. | `heygen-video-translate` |
@@ -45,7 +47,8 @@ Avatar and voice ids come from HeyGen's list endpoints (`GET /v3/avatars/looks`,
 
 HeyGen bills every operation per second of output. The plugin reports these facts:
 
-- Avatar models: "Avatar video generation unit price" (`seconds`) and "Avatar type" (`avatar_type`: `digital_twin`, `studio_avatar` or `photo_avatar`). A script reserves its estimated speaking time (about 2.5 words or 4 CJK characters a second, at the voice speed, plus a margin); an audio track reserves 300 seconds. The look type is not known at submission, so a request reserves the dearest type of its engine (studio avatar on Avatar III, digital twin on IV and V; a talking photo is a photo avatar). While the video renders, the plugin reads the look from `GET /v3/avatars/looks/{id}` and the task settles on the duration HeyGen reports and the real look type.
+- Avatar III, IV and V: "Avatar video generation unit price" (`seconds`) and "Avatar type" (`avatar_type`: `digital_twin`, `studio_avatar` or `photo_avatar`). A script reserves its estimated speaking time (about 2.5 words or 4 CJK characters a second, at the voice speed, plus a margin); an audio track reserves 300 seconds. The look type is not known at submission, so a request reserves the dearest type of its engine (studio avatar on Avatar III, digital twin on IV and V; a talking photo is a photo avatar). While the video renders, the plugin reads the look from `GET /v3/avatars/looks/{id}` and the task settles on the duration HeyGen reports and the real look type.
+- Avatar 6 (`heygen-avatar-6`, `heygen-avatar-6-turbo`): "Avatar video generation unit price" (`seconds`), "Output resolution" (`resolution`: `1080p` or `2k`) and "Service tier" (`service_tier`: `default` or `fast`). HeyGen prices Avatar 6 by resolution and tier, not by look type, so no look is read. Seconds are reserved like the other avatar models and settle on the reported duration; the resolution and tier are the ones the request sent (1080p and the default tier when omitted). The fast tier renders up to 2.5 times faster and costs twice the default rate.
 - `heygen-video-translate`: "Video translation unit price" (`seconds`), "Translation mode" (`mode`: `speed` or `precision`) and "Whether only the audio is translated" (`audio_only`). It reserves the span between `start_time` and `end_time`, or 300 seconds without `end_time`, and settles on the reported duration.
 - `heygen-lipsync`: "Lipsync unit price" (`seconds`) and "Lipsync mode" (`mode`), reserved and settled the same way.
 
@@ -67,6 +70,18 @@ u("avatar_type") == "photo_avatar" ? tier("photo", u("seconds") * 0.0385) : tier
 
 ```text
 tier("base", u("seconds") * 0.12)
+```
+
+`heygen-avatar-6` (per second on the API dashboard's pricing page, November 2026: 1080p $0.10, 2K $0.145; the fast tier is twice that):
+
+```text
+u("service_tier") == "fast" && u("resolution") == "2k" ? tier("2k fast", u("seconds") * 0.29) : u("service_tier") == "fast" ? tier("1080p fast", u("seconds") * 0.2) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.145) : tier("1080p", u("seconds") * 0.1)
+```
+
+`heygen-avatar-6-turbo` (1080p $0.05, 2K $0.0875 a second; the fast tier is twice that):
+
+```text
+u("service_tier") == "fast" && u("resolution") == "2k" ? tier("2k fast", u("seconds") * 0.175) : u("service_tier") == "fast" ? tier("1080p fast", u("seconds") * 0.1) : u("resolution") == "2k" ? tier("2k", u("seconds") * 0.0875) : tier("1080p", u("seconds") * 0.05)
 ```
 
 `heygen-video-translate` (speed audio only $0.57, speed with lip sync $0.81, precision $1.50 a minute):
@@ -108,14 +123,15 @@ A second gateway can sell HeyGen through yours. Install this plugin, at the same
 
 The outer gateway sends HeyGen's own requests to the first gateway's `/byaiden_heygen/v3/...` paths with the token as a Bearer key. It polls them there and downloads the outputs through the first gateway's download addresses. On the first gateway, set the server address (`ServerAddress`) to an address the outer gateway can reach, because the download addresses are built from it. Each gateway bills its own users with its own task expressions; the expressions above work on both.
 
-- Seconds settle on the duration HeyGen reports, on both gateways.
+- Seconds settle on the duration HeyGen reports, on both gateways. Avatar 6 settles on the same resolution and tier on both.
 - The outer gateway cannot read the type of an avatar look, because the first gateway does not serve HeyGen's look list. It keeps the reserved type: studio avatar on Avatar III, digital twin on IV and V. On Avatar IV and V that costs the same as the real type. On Avatar III a digital-twin video is billed at the studio-avatar price on the outer gateway. A talking photo is always a photo avatar.
 
 ## Limits
 
 - Media are public `http(s)` URLs; talking-photo images may also be base64 or a multipart upload. HeyGen `asset_id` values are refused, since they name files in the gateway's own HeyGen account.
 - `callback_url`, `callback_id`, `output_upload(s)` and `watermark` are refused; poll the task instead.
-- One avatar scene runs up to 30 minutes. Studio (multi-scene), cinematic avatar, Video Agent, templates, HeyGen Video (`/v3/models/videos`) and Avatar 6 (`/v3/models/avatars`, invite-only) are not offered.
+- One avatar scene runs up to 30 minutes. Studio (multi-scene), cinematic avatar, Video Agent, templates, HeyGen Video (`/v3/models/videos`) and the Avatar 6 Model API (`/v3/models/avatars`, a reference photo or video plus speech audio) are not offered; Avatar 6 is served on `/v3/videos`.
+- Avatar 6 renders `1080p` or `2k` only, and only Avatar 6 renders `2k` or takes `service_tier` `fast`. A look must list the Avatar 6 engines in its `supported_api_engines`.
 - A translation covers one target language; send one request per language.
 - `seconds` cannot be set: the script or audio sets the video length.
 - The native routes of a community plugin accept the gateway token as `Authorization: Bearer` only.
