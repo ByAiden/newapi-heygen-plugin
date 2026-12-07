@@ -6,14 +6,14 @@ translations:
 
 **English** | [简体中文](README.zh-CN.md)
 
-Generates avatar (digital human) videos through the [HeyGen API v3](https://developers.heygen.com/): a HeyGen avatar look, or any portrait photo, speaks a script or lip-syncs an audio track on the Avatar III, IV, V or Avatar 6 engine. It also translates videos into another language and re-syncs a video to new audio.
+Generates avatar (digital human) videos through the [HeyGen API v3](https://developers.heygen.com/): a HeyGen avatar look, or any portrait photo, speaks a script or lip-syncs an audio track on the Avatar III, IV, V or Avatar 6 engine. It also translates videos into another language, re-syncs a video to new audio, and with HeyGen Image 1 makes photos of one person in new scenes.
 
-The plugin targets HeyGen's v3 API. The v1 and v2 endpoints (`/v2/video/generate`, `/v1/video_status.get`) passed their sunset on October 31, 2026 and are not used.
+The plugin targets HeyGen's v3 API only. The v1 and v2 endpoints (`/v2/video/generate`, `/v1/video_status.get`) passed their shutdown on October 31, 2026 and are being removed. Every call the plugin makes (`/v3/videos`, `/v3/video-translations`, `/v3/lipsyncs`, `/v3/avatars/looks/{look_id}` and `/v3/models/images`) is a v3 operation in HeyGen's API reference.
 
 ## Channel setup
 
 - Install the plugin, then add a channel of the Task Plugin type and bind it to `byaiden_heygen`.
-- The key is a HeyGen API key from the Developers page of the HeyGen app (pay-as-you-go API credits). The plugin sends it in HeyGen's `X-Api-Key` header. A restricted key needs write access to videos, video translations and lipsyncs, and read access to avatars.
+- The key is a HeyGen API key from the Developers page of the HeyGen app (pay-as-you-go API credits). The plugin sends it in HeyGen's `X-Api-Key` header. A restricted key needs write access to videos, video translations, lipsyncs and images (`images:write`), and read access to avatars and images (`images:read`).
 - Leave the API address empty to use `https://api.heygen.com`.
 - Add the models you offer to the channel. A channel can also offer them under other names through model mapping.
 
@@ -28,6 +28,7 @@ The plugin targets HeyGen's v3 API. The v1 and v2 endpoints (`/v2/video/generate
 | `heygen-avatar-6-turbo` | `POST /v3/videos` with engine `heygen-avatar-6-turbo` (Avatar 6 Turbo, faster and cheaper); same options |
 | `heygen-video-translate` | `POST /v3/video-translations` |
 | `heygen-lipsync` | `POST /v3/lipsyncs` |
+| `heygen-image-1` | `POST /v3/models/images` (HeyGen Image 1, mode `identity_remix`), polled at `GET /v3/models/images/{generation_id}` |
 
 | Endpoint | What it does | Models |
 | --- | --- | --- |
@@ -38,21 +39,25 @@ The plugin targets HeyGen's v3 API. The v1 and v2 endpoints (`/v2/video/generate
 | `GET /v3/video-translations/{video_translation_id}` | Reads a translation. | `heygen-video-translate` |
 | `POST /v3/lipsyncs` | HeyGen's lipsync body: a `video` and the `audio` to sync it to. | `heygen-lipsync` |
 | `GET /v3/lipsyncs/{lipsync_id}` | Reads a lipsync. | `heygen-lipsync` |
+| `POST /v1/images/generations`, `POST /v1/images/edits` | OpenAI Images API. `prompt` describes the scene. The photos of the person go in `identity_images` (1 to 5 URLs, data URLs or HeyGen image objects), or on the edits endpoint in `image` as files or URLs. One scene photo goes in `reference_images` (or a `reference_image` file). `n` is the image count (1 to 5), `size` picks the nearest HeyGen aspect ratio (`auto` lets HeyGen choose), and `seed` is passed on. The reply comes once every image is ready. | `heygen-image-1` |
+| `POST /v3/models/images` | HeyGen's own body: `identity_images` (1 to 5), a `prompt` of up to 16,000 characters and/or one `reference_images` entry, `aspect_ratio`, `num_images` (1 to 5, default 1) and `seed`. | `heygen-image-1` |
+| `GET /v3/models/images/{generation_id}` | Reads an image generation. Each image comes with its gateway download address, `width`, `height` and `seed`. | `heygen-image-1` |
 
-The HeyGen paths are also served under `/byaiden_heygen`. For OpenAI-style videos, clients poll `GET /v1/videos/{task_id}` and download from `GET /v1/videos/{task_id}/content`. On HeyGen's own query paths the reply carries gateway download addresses for the video, captions, subtitles, audio and thumbnail.
+The HeyGen paths are also served under `/byaiden_heygen`. For OpenAI-style videos, clients poll `GET /v1/videos/{task_id}` and download from `GET /v1/videos/{task_id}/content`. On HeyGen's own query paths the reply carries gateway download addresses for the video, captions, subtitles, audio, thumbnail and generated images.
 
 Avatar and voice ids come from HeyGen's list endpoints (`GET /v3/avatars/looks`, `GET /v3/models/audio/voices`), which the plugin does not proxy; look them up in the HeyGen app or with the API key directly. Before choosing an engine, check `supported_api_engines` on the look; HeyGen rejects an engine the look does not support.
 
 ## Billing
 
-HeyGen bills every operation per second of output. The plugin reports these facts:
+HeyGen bills video operations per second of output and HeyGen Image 1 per image. The plugin reports these facts:
 
 - Avatar III, IV and V: "Avatar video generation unit price" (`seconds`) and "Avatar type" (`avatar_type`: `digital_twin`, `studio_avatar` or `photo_avatar`). A script reserves its estimated speaking time (about 2.5 words or 4 CJK characters a second, at the voice speed, plus a margin); an audio track reserves 300 seconds. The look type is not known at submission, so a request reserves the dearest type of its engine (studio avatar on Avatar III, digital twin on IV and V; a talking photo is a photo avatar). While the video renders, the plugin reads the look from `GET /v3/avatars/looks/{id}` and the task settles on the duration HeyGen reports and the real look type.
 - Avatar 6 (`heygen-avatar-6`, `heygen-avatar-6-turbo`): "Avatar video generation unit price" (`seconds`), "Output resolution" (`resolution`: `1080p` or `2k`) and "Service tier" (`service_tier`: `default` or `fast`). HeyGen prices Avatar 6 by resolution and tier, not by look type, so no look is read. Seconds are reserved like the other avatar models and settle on the reported duration; the resolution and tier are the ones the request sent (1080p and the default tier when omitted). The fast tier renders up to 2.5 times faster and costs twice the default rate.
 - `heygen-video-translate`: "Video translation unit price" (`seconds`), "Translation mode" (`mode`: `speed` or `precision`) and "Whether only the audio is translated" (`audio_only`). It reserves the span between `start_time` and `end_time`, or 300 seconds without `end_time`, and settles on the reported duration.
 - `heygen-lipsync`: "Lipsync unit price" (`seconds`) and "Lipsync mode" (`mode`), reserved and settled the same way.
+- `heygen-image-1`: "Image generation unit price" (`image_count`). A request reserves the images it asks for (`num_images`, or `n` on the OpenAI Images API; 1 by default) and settles on the number of images HeyGen delivers. A failed or cancelled job delivers none and is refunded. With a fixed per-request price instead of an expression, the gateway multiplies that price by the image count.
 
-Recommended task expressions at HeyGen's self-serve API list prices (help center, November 2026; per minute, charged by the second), in USD. Each number is the per-second price, the minute price divided by 60, so the charge is the same as the per-minute price and the gateway's model page shows the expression as a price table. Multiply each number by your margin rather than appending a factor such as `* 1.2`, which stops the page from showing the table; the gateway charges USD × 500000 quota.
+Recommended task expressions at HeyGen's self-serve API list prices ([help center](https://help.heygen.com/en/articles/10060327-heygen-api-pricing-credits-explained), last updated November 9, 2026), in USD. Video prices are listed per minute and charged by the second: each video number is the per-second price, the minute price divided by 60, so the charge is the same as the per-minute price. The gateway's model page shows every expression below as a price table. Multiply each number by your margin rather than appending a factor such as `* 1.2`, which stops the page from showing the table; the gateway charges USD × 500000 quota.
 
 `heygen-avatar-iii` (digital twin $0.60, studio and photo avatar $0.99 a minute):
 
@@ -96,7 +101,13 @@ u("mode") == "precision" ? tier("precision", u("seconds") * 0.025) : u("audio_on
 u("mode") == "precision" ? tier("precision", u("seconds") * 0.029) : tier("speed", u("seconds") * 0.014)
 ```
 
-HeyGen changes these prices from time to time and enterprise contracts differ; check your HeyGen dashboard before saving.
+`heygen-image-1` ($0.28 per generated image, the same for every aspect ratio and for jobs of 1 to 5 images):
+
+```text
+tier("base", u("image_count") * 0.28)
+```
+
+HeyGen changes these prices from time to time and negotiated contract prices differ; check your HeyGen dashboard before saving.
 
 ## Example
 
@@ -114,6 +125,13 @@ curl https://your-gateway.example.com/v3/video-translations \
   -d '{"video": {"type": "url", "url": "https://example.com/talk.mp4"}, "output_language": "Spanish (Spain)", "mode": "speed"}'
 ```
 
+```bash
+curl https://your-gateway.example.com/v1/images/generations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "heygen-image-1", "prompt": "A waist-up portrait by a train window, wearing a navy wool coat in soft daylight.", "identity_images": ["https://example.com/me-1.jpg", "https://example.com/me-2.jpg"], "n": 2, "size": "1024x1536", "response_format": "b64_json"}'
+```
+
 ## Through another New API gateway
 
 A second gateway can sell HeyGen through yours. Install this plugin, at the same version, on both gateways:
@@ -123,12 +141,15 @@ A second gateway can sell HeyGen through yours. Install this plugin, at the same
 
 The outer gateway sends HeyGen's own requests to the first gateway's `/byaiden_heygen/v3/...` paths with the token as a Bearer key. It polls them there and downloads the outputs through the first gateway's download addresses. On the first gateway, set the server address (`ServerAddress`) to an address the outer gateway can reach, because the download addresses are built from it. Each gateway bills its own users with its own task expressions; the expressions above work on both.
 
-- Seconds settle on the duration HeyGen reports, on both gateways. Avatar 6 settles on the same resolution and tier on both.
+- Seconds settle on the duration HeyGen reports, on both gateways. Avatar 6 settles on the same resolution and tier on both. HeyGen Image 1 settles on the number of delivered images on both.
 - The outer gateway cannot read the type of an avatar look, because the first gateway does not serve HeyGen's look list. It keeps the reserved type: studio avatar on Avatar III, digital twin on IV and V. On Avatar IV and V that costs the same as the real type. On Avatar III a digital-twin video is billed at the studio-avatar price on the outer gateway. A talking photo is always a photo avatar.
 
 ## Limits
 
-- Media are public `http(s)` URLs; talking-photo images may also be base64 or a multipart upload. HeyGen `asset_id` values are refused, since they name files in the gateway's own HeyGen account.
+- Media are public `http(s)` URLs; talking-photo images may also be base64 or a multipart upload. HeyGen Image 1 takes public `https` URLs (HeyGen follows no redirects and downloads up to 16 MiB), data URLs, base64 (up to 5 MiB of image data) or multipart uploads. HeyGen `asset_id` values are refused, since they name files in the gateway's own HeyGen account.
+- HeyGen Image 1 makes 1 to 5 PNGs of one person per job, up to 3840 × 2160, all in the same shape. Each identity and reference photo must show exactly one person, or the job fails with `no_face_detected` or `multiple_faces_detected` and names the photo to replace.
+- On `POST /v1/images/generations` and `/v1/images/edits`, a reply `url` is HeyGen's own presigned image link, which expires. Ask for `response_format` `b64_json` to receive the images themselves, or read the task on `GET /v3/models/images/{generation_id}` for gateway download addresses. `mask`, `quality`, `style`, `background`, `output_format` and streaming are refused; HeyGen Image 1 has no such options.
+- An image submission sends the gateway task id as HeyGen's `Idempotency-Key`, so a resent submission returns the first job instead of starting (and charging for) a second one. HeyGen Image 1 jobs cannot be cancelled once submitted.
 - `callback_url`, `callback_id`, `output_upload(s)` and `watermark` are refused; poll the task instead.
 - One avatar scene runs up to 30 minutes. Studio (multi-scene), cinematic avatar, Video Agent, templates, HeyGen Video (`/v3/models/videos`) and the Avatar 6 Model API (`/v3/models/avatars`, a reference photo or video plus speech audio) are not offered; Avatar 6 is served on `/v3/videos`.
 - Avatar 6 renders `1080p` or `2k` only, and only Avatar 6 renders `2k` or takes `service_tier` `fast`. A look must list the Avatar 6 engines in its `supported_api_engines`.

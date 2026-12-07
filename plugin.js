@@ -1,13 +1,16 @@
 // HeyGen API v3 (developers.heygen.com): avatar videos on the Avatar III, IV,
 // V and Avatar 6 engines (a HeyGen avatar look, or any portrait photo on
 // Avatar IV and Avatar 6, speaking a script or an audio track), video
-// translation and lipsync. Each job is one POST, polled at its own GET, and
-// billed per second of output.
+// translation, lipsync, and HeyGen Image 1 portraits of one person in a new
+// scene. Each job is one POST, polled at its own GET. Videos are billed per
+// second of output, images per image. Every call uses a v3 path: HeyGen's v1
+// and v2 APIs passed their October 31, 2026 shutdown.
 const AVATAR6_MODELS = ["heygen-avatar-6", "heygen-avatar-6-turbo"];
 const AVATAR_MODELS = ["heygen-avatar-iii", "heygen-avatar-iv", "heygen-avatar-v"].concat(AVATAR6_MODELS);
 const TRANSLATE_MODEL = "heygen-video-translate";
 const LIPSYNC_MODEL = "heygen-lipsync";
-const ALL_MODELS = AVATAR_MODELS.concat([TRANSLATE_MODEL, LIPSYNC_MODEL]);
+const IMAGE_MODEL = "heygen-image-1";
+const ALL_MODELS = AVATAR_MODELS.concat([TRANSLATE_MODEL, LIPSYNC_MODEL, IMAGE_MODEL]);
 // Avatar 6 engines carry the model id itself.
 const ENGINES = { "heygen-avatar-iii": "avatar_iii", "heygen-avatar-iv": "avatar_iv", "heygen-avatar-v": "avatar_v", "heygen-avatar-6": "heygen-avatar-6", "heygen-avatar-6-turbo": "heygen-avatar-6-turbo" };
 const ENGINE_TYPES = ["avatar_iii", "avatar_iv", "avatar_v", "heygen-avatar-6", "heygen-avatar-6-turbo"];
@@ -34,6 +37,17 @@ const MODES = ["speed", "precision"];
 const FPS_MODES = ["vfr", "cfr", "passthrough"];
 const SRT_ROLES = ["input", "output"];
 
+// HeyGen Image 1 keeps the face in one to five photos of one person and puts
+// it in the scene a prompt or one reference image describes, one to five PNGs
+// a job, billed per image.
+const IMAGE_ASPECT_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9"];
+const MAX_IDENTITY_IMAGES = 5;
+const MAX_IMAGES = 5;
+const MAX_IMAGE_PROMPT = 16000;
+const MAX_SEED = 4294967295;
+// HeyGen reads up to 5 MiB of decoded image data from a base64 input.
+const MAX_BASE64_IMAGE_BYTES = 5 * 1024 * 1024;
+
 // HeyGen renders one avatar scene of up to 30 minutes.
 const MAX_SECONDS = 1800;
 const MAX_SCRIPT_LENGTH = 50000;
@@ -52,10 +66,10 @@ export const meta = {
   "name": "HeyGen",
   "icon": "text:HG",
   "description": {
-    "en": "HeyGen avatar videos on the Avatar III, IV, V and Avatar 6 engines (avatar looks and talking photos driven by a script or audio), video translation and lipsync",
-    "zh": "HeyGen 数字人视频（Avatar III、IV、V 与 Avatar 6 引擎，形象或照片由文案或音频驱动）、视频翻译与口型同步"
+    "en": "HeyGen avatar videos on the Avatar III, IV, V and Avatar 6 engines (avatar looks and talking photos driven by a script or audio), video translation, lipsync and HeyGen Image 1 portraits of one person in new scenes",
+    "zh": "HeyGen 数字人视频（Avatar III、IV、V 与 Avatar 6 引擎，形象或照片由文案或音频驱动）、视频翻译、口型同步，以及 HeyGen Image 1 同一人物的新场景照片"
   },
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": {
     "name": "ByAiden",
     "url": "https://github.com/ByAiden"
@@ -69,7 +83,8 @@ export const meta = {
     "heygen-avatar-6",
     "heygen-avatar-6-turbo",
     "heygen-video-translate",
-    "heygen-lipsync"
+    "heygen-lipsync",
+    "heygen-image-1"
   ],
   "fetchMode": "per_task",
   "upstreams": [
@@ -401,6 +416,35 @@ export const meta = {
           }
         }
       ]
+    },
+    {
+      "models": [
+        "heygen-image-1"
+      ],
+      "schema": {
+        "image_count": {
+          "type": "number",
+          "unit": "count",
+          "description": {
+            "en": "Image generation unit price",
+            "zh": "图片生成单价"
+          }
+        }
+      },
+      "examples": [
+        {
+          "label": "1 image",
+          "facts": {
+            "image_count": 1
+          }
+        },
+        {
+          "label": "5 images",
+          "facts": {
+            "image_count": 5
+          }
+        }
+      ]
     }
   ],
   "routes": [
@@ -445,6 +489,20 @@ export const meta = {
       "type": "query",
       "taskIdParam": "lipsync_id",
       "render": "lipsyncStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/models/images",
+      "type": "submit",
+      "decode": "createImage",
+      "render": "imageCreated"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/models/images/:generation_id",
+      "type": "query",
+      "taskIdParam": "generation_id",
+      "render": "imageStatus"
     }
   ],
   "protocols": [
@@ -456,6 +514,12 @@ export const meta = {
         "heygen-avatar-v",
         "heygen-avatar-6",
         "heygen-avatar-6-turbo"
+      ]
+    },
+    {
+      "name": "openai_image",
+      "models": [
+        "heygen-image-1"
       ]
     }
   ]
@@ -801,8 +865,60 @@ function lipsyncRequest(source) {
   return { action: "lipsync", body: body };
 }
 
+const IMAGE_FIELDS = ["model", "mode", "identity_images", "reference_images", "prompt", "aspect_ratio", "num_images", "seed"];
+
+function wholeNumber(value, field, min, max) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) throw new Error(field + " must be an integer from " + min + " to " + max);
+  return value;
+}
+
+// One image for HeyGen Image 1: an https URL (a string or {type: "url", url}),
+// a data URL, {type: "base64", media_type, data}, or a gateway file
+// placeholder. HeyGen follows no redirects and takes https only. An asset_id
+// would name a file in the gateway's own HeyGen account and is refused.
+function imageInput(value, field) {
+  let input = value;
+  if (typeof value === "string") {
+    const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(value.trim());
+    if (match) input = { type: "base64", media_type: match[1].toLowerCase(), data: match[2] };
+  }
+  const out = assetInput(input, field, { base64: true, prefix: "image/" });
+  if (out.type === "url" && !/^https:\/\//i.test(out.url)) throw new Error(field + " must be an https URL");
+  if (out.type === "base64" && typeof out.data === "string" && Math.floor((out.data.replace(/=+$/, "").length * 3) / 4) > MAX_BASE64_IMAGE_BYTES)
+    throw new Error(field + " must hold at most 5 MiB of image data");
+  return out;
+}
+
+function imageList(value, field, max) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > max) throw new Error(field + " must be an array of 1 to " + max + " image" + (max > 1 ? "s" : ""));
+  return value.map((item, index) => imageInput(item, field + "[" + index + "]"));
+}
+
+// Validates a HeyGen Image 1 body and keeps only documented fields. The image
+// count is always sent, so what is generated is what was reserved.
+function imageRequest(source) {
+  rejectFields(source, ["callback_url", "callback_id"], "query the generation instead");
+  rejectFields(source, ["reference_image"], "send reference_images as a one-item array");
+  rejectUnknown(source, IMAGE_FIELDS);
+  if (present(source.mode) && trimmed(source.mode) !== "identity_remix") throw new Error("mode must be identity_remix");
+  if (!present(source.identity_images)) throw new Error("identity_images is required: 1 to " + MAX_IDENTITY_IMAGES + " photos of the person");
+  const body = { identity_images: imageList(source.identity_images, "identity_images", MAX_IDENTITY_IMAGES) };
+  if (present(source.reference_images)) body.reference_images = imageList(source.reference_images, "reference_images", 1);
+  if (present(source.prompt)) {
+    const prompt = optionalString(source.prompt, "prompt", MAX_IMAGE_PROMPT);
+    if (!prompt) throw new Error("prompt must not be blank");
+    body.prompt = prompt;
+  }
+  if (!body.prompt && !body.reference_images) throw new Error("prompt or reference_images is required");
+  if (present(source.aspect_ratio)) body.aspect_ratio = enumValue(source.aspect_ratio, "aspect_ratio", IMAGE_ASPECT_RATIOS);
+  body.num_images = present(source.num_images) ? wholeNumber(source.num_images, "num_images", 1, MAX_IMAGES) : 1;
+  if (present(source.seed)) body.seed = wholeNumber(source.seed, "seed", 0, MAX_SEED);
+  return { action: "image_generation", body: body };
+}
+
 function modelKind(model) {
   if (AVATAR_MODELS.includes(model)) return "video";
+  if (model === IMAGE_MODEL) return "image";
   if (model === TRANSLATE_MODEL) return "translation";
   if (model === LIPSYNC_MODEL) return "lipsync";
   return "";
@@ -812,6 +928,7 @@ function actionKind(action) {
   if (action === "avatar_video" || action === "talking_photo") return "video";
   if (action === "video_translation") return "translation";
   if (action === "lipsync") return "lipsync";
+  if (action === "image_generation") return "image";
   return "";
 }
 
@@ -832,6 +949,7 @@ function requestFor(source, model) {
     checkEngine(request.body, model);
     return request;
   }
+  if (kind === "image") return imageRequest(source);
   if (kind === "translation") return translationRequest(source);
   return lipsyncRequest(source);
 }
@@ -870,6 +988,7 @@ function reservedFacts(request, model) {
     if (isAvatar6(model)) return Object.assign({ seconds: seconds }, avatar6Facts(body));
     return { seconds: seconds, avatar_type: body.type === "image" ? "photo_avatar" : RESERVED_AVATAR_TYPE[model] };
   }
+  if (kind === "image") return { image_count: body.num_images };
   if (kind === "translation") return { seconds: spanSeconds(body), mode: body.mode, audio_only: body.translate_audio_only === true };
   return { seconds: spanSeconds(body), mode: body.mode };
 }
@@ -923,7 +1042,7 @@ function headers(ctx, json) {
   return out;
 }
 
-const PATHS = { video: "/v3/videos", translation: "/v3/video-translations", lipsync: "/v3/lipsyncs" };
+const PATHS = { video: "/v3/videos", translation: "/v3/video-translations", lipsync: "/v3/lipsyncs", image: "/v3/models/images" };
 
 function taskKind(ctx) {
   const kind = actionKind(ctx.action);
@@ -943,6 +1062,15 @@ function statusURL(ctx, kind, id) {
 function artifactEntries(kind, data) {
   const object = unwrap(data);
   if (object.status !== "completed") return [];
+  // HeyGen Image 1 lists its PNGs in output order. Through a gateway without
+  // a public address an image may come without its URL; it still counts.
+  if (kind === "image") {
+    const images = Array.isArray(object.images) ? object.images.slice(0, MAX_IMAGES) : [];
+    return images.map(function (image, index) {
+      const item = plainObject(image) || {};
+      return { key: "image-" + (index + 1), type: "image", url: trimmed(item.image_url), mimeType: "image/png" };
+    });
+  }
   const fields =
     kind === "translation"
       ? [["video", "video_url", "video"], ["audio", "audio_url", "audio"], ["captions-srt", "srt_caption_url", "file"], ["captions-vtt", "vtt_caption_url", "file"]]
@@ -1003,18 +1131,45 @@ function publicJob(kind, data, taskId, artifacts) {
   return { data: out };
 }
 
+// HeyGen's image generation without its image ids. Image URLs become the
+// gateway's download addresses, and are left out when the gateway has none.
+function publicImageJob(data, taskId, artifacts) {
+  const object = unwrap(data);
+  const out = { generation_id: taskId };
+  for (const key of ["status", "model", "num_images", "created_at", "failure_code", "failure_message"]) {
+    if (object[key] !== undefined) out[key] = object[key];
+  }
+  const images = Array.isArray(object.images) ? object.images.slice(0, MAX_IMAGES) : [];
+  out.images = images.map(function (image, index) {
+    const item = plainObject(image) || {};
+    const entry = {};
+    const artifact = artifacts ? artifacts["image-" + (index + 1)] : null;
+    if (artifact && trimmed(artifact.url)) entry.image_url = trimmed(artifact.url);
+    for (const key of ["width", "height", "seed"]) {
+      if (item[key] !== undefined) entry[key] = item[key];
+    }
+    return entry;
+  });
+  return { data: out };
+}
+
+function jobView(kind, data, taskId, artifacts) {
+  return kind === "image" ? publicImageJob(data, taskId, artifacts) : publicJob(kind, data, taskId, artifacts);
+}
+
 function statusPresenter(kind) {
   return function (ctx, task) {
     // The gateway can fail a job HeyGen still reports as running, after poll
     // failures or the task timeout.
-    if (task.status === "FAILURE" && unwrap(task.data).status !== "failed") {
-      const reply = publicJob(kind, task.data, task.task_id, null);
+    const vendorStatus = unwrap(task.data).status;
+    if (task.status === "FAILURE" && vendorStatus !== "failed" && vendorStatus !== "cancelled") {
+      const reply = jobView(kind, task.data, task.task_id, null);
       reply.data.status = "failed";
       reply.data.failure_code = "gateway_failed";
       reply.data.failure_message = task.fail_reason || "HeyGen job failed";
       return reply;
     }
-    return publicJob(kind, task.data, task.task_id, ctx.artifacts);
+    return jobView(kind, task.data, task.task_id, ctx.artifacts);
   };
 }
 
@@ -1059,6 +1214,15 @@ export const native = {
     return { data: { lipsync_id: task.task_id } };
   },
   lipsyncStatus: statusPresenter("lipsync"),
+  // HeyGen's own POST /v3/models/images body.
+  createImage: function (ctx) {
+    const body = jsonBody(ctx);
+    return submitIntent(bodyModel(body, IMAGE_MODEL, "image"), imageRequest(body));
+  },
+  imageCreated: function (ctx, task) {
+    return { data: { generation_id: task.task_id, status: "pending" } };
+  },
+  imageStatus: statusPresenter("image"),
   error: function (ctx, error) {
     return { error: { code: error.code || "invalid_request", message: error.message } };
   },
@@ -1078,15 +1242,21 @@ export function buildSubmitRequest(ctx) {
   // sent even when it is the default, so what renders is what was reserved.
   if (modelKind(model) === "video" && (body.type === "avatar" || isAvatar6(model))) body.engine = Object.assign({}, body.engine, { type: ENGINES[model] });
   if (isAvatar6(model) && !body.resolution) body.resolution = DEFAULT_AVATAR6_RESOLUTION;
-  // The upstream gateway picks the model, and its price, from the body.
-  if (viaGateway(ctx)) body.model = model;
-  return {
+  // HeyGen Image 1 requires its model in the body; the upstream gateway picks
+  // the model, and its price, from the body.
+  if (modelKind(model) === "image" || viaGateway(ctx)) body.model = model;
+  const out = {
     url: apiRoot(ctx) + PATHS[modelKind(model)],
     method: "POST",
     headers: headers(ctx, true),
     body: body,
     action: request.action,
   };
+  // A resent image submission with the gateway task id returns the first
+  // job instead of starting (and charging for) a second one.
+  const key = trimmed(ctx.publicTaskId);
+  if (modelKind(model) === "image" && !viaGateway(ctx) && /^[A-Za-z0-9_:.-]{1,255}$/.test(key)) out.headers["Idempotency-Key"] = key;
+  return out;
 }
 
 // The id HeyGen returns, and for an avatar look the id whose type settles
@@ -1101,12 +1271,15 @@ export function parseSubmitResponse(ctx, resp) {
     id = trimmed(ids[0]);
   } else if (kind === "lipsync") {
     id = trimmed(object.lipsync_id);
+  } else if (kind === "image") {
+    id = trimmed(object.generation_id);
   } else {
     id = trimmed(object.video_id);
   }
   if (!id) throw new Error("HeyGen did not return a job id");
   const result = { taskId: id, taskData: object };
   const body = ctx.requestBody || {};
+  if (kind === "image") return result;
   if (kind === "video" && isAvatar6(upstreamModel(ctx))) result.state = avatar6Facts(body);
   else if (kind === "video") result.state = body.type === "image" ? { avatar_type: "photo_avatar" } : { avatar_id: trimmed(body.avatar_id), lookups: 0 };
   else result.state = { mode: MODES.includes(body.mode) ? body.mode : "speed", audio_only: body.translate_audio_only === true };
@@ -1114,8 +1287,9 @@ export function parseSubmitResponse(ctx, resp) {
 }
 
 export function extractUsage(ctx) {
-  // Per-second billing has no ratio to scale.
-  if (ctx.usagePurpose === "billing_ratios") return null;
+  // Per-second billing has no ratio to scale; a per-call image price is
+  // multiplied by the image count.
+  if (ctx.usagePurpose === "billing_ratios" && modelKind(protocolModel(ctx)) !== "image") return null;
   const model = upstreamModel(ctx);
   return reservedFacts(requestFor(stripModel(ctx.requestBody || {}), model), model);
 }
@@ -1151,9 +1325,11 @@ export function parseTaskResult(ctx, body, response) {
   if (status === "waiting" || status === "pending" || status === "queued") result = { status: "QUEUED" };
   else if (status === "processing" || status === "running" || status === "in_progress") result = { status: "IN_PROGRESS" };
   else if (status === "completed") {
-    const ready = artifactEntries(kind, object).some((entry) => entry.key === "video" || entry.key === "audio");
+    const entries = artifactEntries(kind, object);
+    // A gateway's image entries may lack URLs when it has no public address.
+    const ready = kind === "image" ? entries.length > 0 && (viaGateway(ctx) || entries.every((entry) => entry.url)) : entries.some((entry) => entry.key === "video" || entry.key === "audio");
     result = ready ? { status: "SUCCESS", progress: "100%" } : { status: "FAILURE", reason: "HeyGen returned no output" };
-  } else if (status === "failed") result = { status: "FAILURE", reason: failureReason(object) };
+  } else if (status === "failed" || status === "cancelled" || status === "canceled") result = { status: "FAILURE", reason: failureReason(object) };
   else return { status: "UNKNOWN", reason: "unrecognized status: " + status };
   if (kind === "video" && result.status !== "FAILURE") {
     const state = lookState(ctx);
@@ -1175,6 +1351,11 @@ function settledAvatarType(task, result, model) {
 export function extractUsageOnComplete(task, result, body) {
   const object = unwrap(body);
   if (object.status !== "completed") return null;
+  // HeyGen Image 1 settles on the images it delivered.
+  if (modelKind(protocolModel(task)) === "image") {
+    const count = artifactEntries("image", object).length;
+    return count > 0 ? { image_count: count } : null;
+  }
   const duration = Number(object.duration);
   if (!(duration > 0) || !Number.isFinite(duration)) return null;
   const seconds = Math.min(Math.ceil(duration), MAX_FACT_SECONDS);
@@ -1225,10 +1406,10 @@ export function buildContentRequest(ctx) {
   return { url: url, method: ctx.clientRequest.method, credentialless: true };
 }
 
-function nearestRatio(width, height) {
-  let best = "16:9";
+function nearestRatio(width, height, ratios) {
+  let best = ratios ? ratios[0] : "16:9";
   let nearest = Infinity;
-  for (const ratio of ["16:9", "9:16", "4:5", "5:4", "1:1"]) {
+  for (const ratio of ratios || ["16:9", "9:16", "4:5", "5:4", "1:1"]) {
     const sides = ratio.split(":").map(Number);
     const distance = Math.abs(Math.log(width / height) - Math.log(sides[0] / sides[1]));
     if (distance < nearest) {
@@ -1326,6 +1507,67 @@ function formFields(body) {
   return req;
 }
 
+// Image lists from the OpenAI Images API: a URL or data URL string, a JSON
+// array (also as a multipart text field), or OpenAI's {image_url} objects.
+function imageField(value, field) {
+  let list = value;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (text.charAt(0) === "[" || text.charAt(0) === "{") list = jsonField(text, field);
+  }
+  if (!Array.isArray(list)) list = [list];
+  return list.map(openAIImage);
+}
+
+function uploadedImage(file, field) {
+  const mimeType = trimmed(file.mimeType).toLowerCase();
+  if (!/^image\/[a-z0-9.+-]+$/.test(mimeType)) throw new Error(field + " must be an image");
+  return { type: "base64", media_type: mimeType, data: { __fileRef: file.ref, encoding: "base64", maxBytes: MAX_BASE64_IMAGE_BYTES } };
+}
+
+const OPENAI_IMAGE_FIELDS = ["model", "prompt", "n", "size", "aspect_ratio", "seed", "response_format", "user", "stream", "image", "images", "identity_images", "reference_images"];
+
+// The OpenAI Images API for HeyGen Image 1: prompt, n (1 to 5 images), size
+// (the nearest HeyGen aspect ratio) and seed. The photos of the person go in
+// identity_images, or on the edits endpoint as image files or URLs; one scene
+// reference goes in reference_images or a reference_image file.
+function openAIImageRequest(req, files) {
+  rejectFields(req, ["mask"], "HeyGen Image 1 takes no mask");
+  rejectFields(req, ["quality", "style", "background", "output_format", "output_compression", "moderation"], "HeyGen Image 1 delivers PNG at its own quality");
+  rejectUnknown(req, OPENAI_IMAGE_FIELDS);
+  if (present(req.stream) && req.stream !== false && req.stream !== "false") throw new Error("stream is not supported; the images are returned once all of them are ready");
+  if (present(req.response_format) && req.response_format !== "url" && req.response_format !== "b64_json") throw new Error("response_format must be url or b64_json");
+  const source = {};
+  if (present(req.prompt)) source.prompt = req.prompt;
+  for (const key of ["n", "seed"]) {
+    if (!given(req[key])) continue;
+    const value = typeof req[key] === "string" ? Number(req[key]) : req[key];
+    source[key === "n" ? "num_images" : "seed"] = value;
+  }
+  if (given(req.aspect_ratio)) source.aspect_ratio = req.aspect_ratio;
+  else if (given(req.size) && trimmed(req.size).toLowerCase() !== "auto") {
+    const parts = trimmed(req.size).toLowerCase().replace("*", "x").split("x");
+    const width = Number(parts[0]);
+    const height = Number(parts[1]);
+    if (parts.length !== 2 || !(width > 0) || !(height > 0)) throw new Error("size must be WIDTHxHEIGHT or auto");
+    source.aspect_ratio = nearestRatio(width, height, IMAGE_ASPECT_RATIOS);
+  }
+  const identity = [];
+  const reference = [];
+  for (const key of ["identity_images", "image", "images"]) {
+    if (given(req[key])) identity.push(...imageField(req[key], key));
+  }
+  if (given(req.reference_images)) reference.push(...imageField(req.reference_images, "reference_images"));
+  for (const file of files) {
+    if (/^image(\[\d*\])?$/.test(file.field) || /^identity_images(\[\d*\])?$/.test(file.field)) identity.push(uploadedImage(file, file.field));
+    else if (/^reference_images?(\[\d*\])?$/.test(file.field)) reference.push(uploadedImage(file, file.field));
+    else throw new Error("unexpected file field: " + file.field);
+  }
+  if (identity.length) source.identity_images = identity;
+  if (reference.length) source.reference_images = reference;
+  return imageRequest(source);
+}
+
 export const protocols = {
   openai_video: {
     decodeRequest: function (ctx) {
@@ -1359,6 +1601,22 @@ export const protocols = {
       if (Number(object.duration) > 0) output.seconds = String(Math.ceil(Number(object.duration)));
       if (task.status === "FAILURE") output.error = { code: trimmed(object.failure_code) || "video_generation_failed", message: task.fail_reason || failureReason(object) };
       return output;
+    },
+  },
+  openai_image: {
+    decodeRequest: function (ctx) {
+      if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) throw new Error("JSON or multipart body required");
+      if (ctx.body.kind === "json") {
+        const req = plainObject(ctx.body.value);
+        if (!req) throw new Error("JSON object required");
+        return submitIntent(ctx.model, openAIImageRequest(req, []));
+      }
+      return submitIntent(ctx.model, openAIImageRequest(formFields(ctx.body), ctx.body.files || []));
+    },
+    // The host owns response_format: for b64_json it downloads these URLs.
+    render: function (ctx, task) {
+      const entries = artifactEntries("image", task.data).filter((entry) => entry.url);
+      return { data: entries.map((entry) => ({ url: entry.url })) };
     },
   },
 };

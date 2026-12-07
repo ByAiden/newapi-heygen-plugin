@@ -1523,6 +1523,760 @@
         }
       ],
       "expectedError": "service_tier fast is only valid on heygen-avatar-6 and heygen-avatar-6-turbo"
+    },
+    {
+      "name": "image 1 request goes to /v3/models/images with an idempotency key",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "identity_images": [
+              "https://x.example/face-1.png",
+              {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "AAAA"
+              }
+            ],
+            "prompt": "A waist-up portrait by a train window",
+            "aspect_ratio": "3:4",
+            "num_images": 2,
+            "seed": 42
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public"
+        }
+      ],
+      "expected": {
+        "url": "https://api.heygen.com/v3/models/images",
+        "method": "POST",
+        "headers": {
+          "Accept": "application/json",
+          "X-Api-Key": "test-key",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "task_public"
+        },
+        "body": {
+          "identity_images": [
+            {
+              "type": "url",
+              "url": "https://x.example/face-1.png"
+            },
+            {
+              "type": "base64",
+              "media_type": "image/png",
+              "data": "AAAA"
+            }
+          ],
+          "prompt": "A waist-up portrait by a train window",
+          "aspect_ratio": "3:4",
+          "num_images": 2,
+          "seed": 42,
+          "model": "heygen-image-1"
+        },
+        "action": "image_generation"
+      }
+    },
+    {
+      "name": "image 1 reserves the requested image count",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "identity_images": [
+              "https://x.example/face-1.png",
+              {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "AAAA"
+              }
+            ],
+            "prompt": "A waist-up portrait by a train window",
+            "aspect_ratio": "3:4",
+            "num_images": 2,
+            "seed": 42
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public"
+        }
+      ],
+      "expected": {
+        "image_count": 2
+      }
+    },
+    {
+      "name": "image 1 per-call ratio scales by the image count",
+      "hook": "extractUsage",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "identity_images": [
+              "https://x.example/face-1.png",
+              {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "AAAA"
+              }
+            ],
+            "prompt": "A waist-up portrait by a train window",
+            "aspect_ratio": "3:4",
+            "num_images": 2,
+            "seed": 42
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public",
+          "usagePurpose": "billing_ratios"
+        }
+      ],
+      "expected": {
+        "image_count": 2
+      }
+    },
+    {
+      "name": "image 1 rejects a request without identity images",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "prompt": "p"
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public"
+        }
+      ],
+      "expectedError": "identity_images is required: 1 to 5 photos of the person"
+    },
+    {
+      "name": "image 1 rejects six images",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "identity_images": [
+              "https://x.example/face-1.png",
+              {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "AAAA"
+              }
+            ],
+            "prompt": "A waist-up portrait by a train window",
+            "aspect_ratio": "3:4",
+            "num_images": 6,
+            "seed": 42
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public"
+        }
+      ],
+      "expectedError": "num_images must be an integer from 1 to 5"
+    },
+    {
+      "name": "image 1 rejects asset ids",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "identity_images": [
+              {
+                "type": "asset_id",
+                "asset_id": "a"
+              }
+            ],
+            "prompt": "A waist-up portrait by a train window",
+            "aspect_ratio": "3:4",
+            "num_images": 2,
+            "seed": 42
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public"
+        }
+      ],
+      "expectedError": "identity_images[0].asset_id is not supported; pass a url or base64 data"
+    },
+    {
+      "name": "image 1 rejects two scene references",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "identity_images": [
+              "https://x.example/face-1.png",
+              {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "AAAA"
+              }
+            ],
+            "prompt": "A waist-up portrait by a train window",
+            "aspect_ratio": "3:4",
+            "num_images": 2,
+            "seed": 42,
+            "reference_images": [
+              "https://x.example/a.png",
+              "https://x.example/b.png"
+            ]
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public"
+        }
+      ],
+      "expectedError": "reference_images must be an array of 1 to 1 image"
+    },
+    {
+      "name": "image 1 submit keeps the generation id",
+      "hook": "parseSubmitResponse",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "identity_images": [
+              "https://x.example/face-1.png",
+              {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "AAAA"
+              }
+            ],
+            "prompt": "A waist-up portrait by a train window",
+            "aspect_ratio": "3:4",
+            "num_images": 2,
+            "seed": 42
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public"
+        },
+        {
+          "statusCode": 202,
+          "headers": {},
+          "body": {
+            "data": {
+              "generation_id": "gen_1",
+              "status": "pending"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "taskId": "gen_1",
+        "taskData": {
+          "generation_id": "gen_1",
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "name": "image 1 query url",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "taskId": "gen_1",
+          "publicTaskId": "task_public",
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "data": null,
+          "state": null
+        }
+      ],
+      "expected": {
+        "url": "https://api.heygen.com/v3/models/images/gen_1",
+        "method": "GET",
+        "headers": {
+          "Accept": "application/json",
+          "X-Api-Key": "test-key"
+        }
+      }
+    },
+    {
+      "name": "image 1 pending is queued",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "taskId": "gen_1",
+          "publicTaskId": "task_public",
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "data": null,
+          "state": null
+        },
+        {
+          "data": {
+            "generation_id": "gen_1",
+            "status": "pending",
+            "images": []
+          }
+        },
+        {
+          "status": 200,
+          "headers": {}
+        }
+      ],
+      "expected": {
+        "status": "QUEUED"
+      }
+    },
+    {
+      "name": "image 1 completed succeeds",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "taskId": "gen_1",
+          "publicTaskId": "task_public",
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "data": null,
+          "state": null
+        },
+        {
+          "data": {
+            "generation_id": "gen_1",
+            "status": "completed",
+            "model": "heygen-image-1",
+            "num_images": 2,
+            "created_at": 1700000000,
+            "images": [
+              {
+                "image_id": "img_1",
+                "image_url": "https://cdn.example/1.png?sig=a",
+                "width": 2160,
+                "height": 2880,
+                "seed": 42
+              },
+              {
+                "image_id": "img_2",
+                "image_url": "https://cdn.example/2.png?sig=b",
+                "width": 2160,
+                "height": 2880,
+                "seed": 43
+              }
+            ]
+          }
+        },
+        {
+          "status": 200,
+          "headers": {}
+        }
+      ],
+      "expected": {
+        "status": "SUCCESS",
+        "progress": "100%"
+      }
+    },
+    {
+      "name": "image 1 failed reports the reason",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "taskId": "gen_1",
+          "publicTaskId": "task_public",
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "data": null,
+          "state": null
+        },
+        {
+          "data": {
+            "status": "failed",
+            "images": [],
+            "failure_code": "no_face_detected",
+            "failure_message": "identity_images[0] has no face"
+          }
+        },
+        {
+          "status": 200,
+          "headers": {}
+        }
+      ],
+      "expected": {
+        "status": "FAILURE",
+        "reason": "identity_images[0] has no face (no_face_detected)"
+      }
+    },
+    {
+      "name": "image 1 cancelled fails",
+      "hook": "parseTaskResult",
+      "args": [
+        {
+          "taskId": "gen_1",
+          "publicTaskId": "task_public",
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "data": null,
+          "state": null
+        },
+        {
+          "data": {
+            "status": "cancelled",
+            "images": [],
+            "failure_code": "generation_cancelled"
+          }
+        },
+        {
+          "status": 200,
+          "headers": {}
+        }
+      ],
+      "expected": {
+        "status": "FAILURE",
+        "reason": "generation_cancelled"
+      }
+    },
+    {
+      "name": "image 1 settles on the delivered images",
+      "hook": "extractUsageOnComplete",
+      "args": [
+        {
+          "taskId": "gen_1",
+          "publicTaskId": "task_public",
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://api.heygen.com",
+          "apiKey": "test-key",
+          "authHeader": "Bearer test-key",
+          "upstream": {
+            "kind": "vendor"
+          },
+          "config": {},
+          "data": null,
+          "state": null
+        },
+        {},
+        {
+          "data": {
+            "generation_id": "gen_1",
+            "status": "completed",
+            "model": "heygen-image-1",
+            "num_images": 2,
+            "created_at": 1700000000,
+            "images": [
+              {
+                "image_id": "img_1",
+                "image_url": "https://cdn.example/1.png?sig=a",
+                "width": 2160,
+                "height": 2880,
+                "seed": 42
+              },
+              {
+                "image_id": "img_2",
+                "image_url": "https://cdn.example/2.png?sig=b",
+                "width": 2160,
+                "height": 2880,
+                "seed": 43
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "image_count": 2
+      }
+    },
+    {
+      "name": "image 1 lists its PNGs",
+      "hook": "listArtifacts",
+      "args": [
+        {
+          "taskId": "gen_1",
+          "status": "SUCCESS",
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "data": {
+            "data": {
+              "generation_id": "gen_1",
+              "status": "completed",
+              "model": "heygen-image-1",
+              "num_images": 2,
+              "created_at": 1700000000,
+              "images": [
+                {
+                  "image_id": "img_1",
+                  "image_url": "https://cdn.example/1.png?sig=a",
+                  "width": 2160,
+                  "height": 2880,
+                  "seed": 42
+                },
+                {
+                  "image_id": "img_2",
+                  "image_url": "https://cdn.example/2.png?sig=b",
+                  "width": 2160,
+                  "height": 2880,
+                  "seed": 43
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": [
+        {
+          "key": "image-1",
+          "type": "image",
+          "mimeType": "image/png"
+        },
+        {
+          "key": "image-2",
+          "type": "image",
+          "mimeType": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "new_api: image 1 goes to the middle gateway with Bearer",
+      "hook": "buildSubmitRequest",
+      "args": [
+        {
+          "requestBody": {
+            "model": "heygen-image-1",
+            "identity_images": [
+              "https://x.example/face-1.png",
+              {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "AAAA"
+              }
+            ],
+            "prompt": "A waist-up portrait by a train window",
+            "aspect_ratio": "3:4",
+            "num_images": 2,
+            "seed": 42
+          },
+          "requestHeaders": {
+            "Content-Type": "application/json",
+            "Accept": ""
+          },
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://middle.example",
+          "apiKey": "sk-middle",
+          "authHeader": "Bearer sk-middle",
+          "upstream": {
+            "kind": "new_api"
+          },
+          "config": {},
+          "files": [],
+          "publicTaskId": "task_public"
+        }
+      ],
+      "expected": {
+        "url": "https://middle.example/byaiden_heygen/v3/models/images",
+        "method": "POST",
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer sk-middle",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "identity_images": [
+            {
+              "type": "url",
+              "url": "https://x.example/face-1.png"
+            },
+            {
+              "type": "base64",
+              "media_type": "image/png",
+              "data": "AAAA"
+            }
+          ],
+          "prompt": "A waist-up portrait by a train window",
+          "aspect_ratio": "3:4",
+          "num_images": 2,
+          "seed": 42,
+          "model": "heygen-image-1"
+        },
+        "action": "image_generation"
+      }
+    },
+    {
+      "name": "new_api: image 1 query url on the middle gateway",
+      "hook": "buildQueryRequest",
+      "args": [
+        {
+          "taskId": "task_mid",
+          "publicTaskId": "task_public",
+          "action": "image_generation",
+          "model": "heygen-image-1",
+          "upstreamModel": "heygen-image-1",
+          "baseUrl": "https://middle.example",
+          "apiKey": "sk-middle",
+          "authHeader": "Bearer sk-middle",
+          "upstream": {
+            "kind": "new_api"
+          },
+          "config": {},
+          "data": null,
+          "state": null
+        }
+      ],
+      "expected": {
+        "url": "https://middle.example/byaiden_heygen/v3/models/images/task_mid",
+        "method": "GET",
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer sk-middle"
+        }
+      }
     }
   ]
 }

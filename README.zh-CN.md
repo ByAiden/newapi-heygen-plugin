@@ -5,14 +5,14 @@ locale: zh-CN
 
 [English](README.md) | **简体中文**
 
-通过 [HeyGen API v3](https://developers.heygen.com/) 生成数字人视频：HeyGen 的数字人形象或任意人像照片，在 Avatar III、IV、V 或 Avatar 6 引擎上朗读文案或对口型播放一段音频。插件还支持把视频翻译成另一种语言，以及把视频口型同步到新的音频。
+通过 [HeyGen API v3](https://developers.heygen.com/) 生成数字人视频：HeyGen 的数字人形象或任意人像照片，在 Avatar III、IV、V 或 Avatar 6 引擎上朗读文案或对口型播放一段音频。插件还支持把视频翻译成另一种语言、把视频口型同步到新的音频，以及用 HeyGen Image 1 生成同一人物在新场景中的照片。
 
-插件使用 HeyGen 的 v3 接口。v1、v2 接口（`/v2/video/generate`、`/v1/video_status.get`）已于 2026 年 10 月 31 日停止支持，插件不再使用。
+插件只使用 HeyGen 的 v3 接口。v1、v2 接口（`/v2/video/generate`、`/v1/video_status.get`）已于 2026 年 10 月 31 日停用，正在被移除。插件调用的所有接口（`/v3/videos`、`/v3/video-translations`、`/v3/lipsyncs`、`/v3/avatars/looks/{look_id}` 和 `/v3/models/images`）都是 HeyGen 接口文档中的 v3 接口。
 
 ## 渠道设置
 
 - 安装插件后，新建“任务插件”类型的渠道，并绑定 `byaiden_heygen`。
-- 密钥填写 HeyGen 应用 Developers 页面创建的 API Key（按量付费的 API 额度）。插件通过 HeyGen 的 `X-Api-Key` 请求头发送。受限密钥需要视频、视频翻译、口型同步的写权限，以及数字人形象的读权限。
+- 密钥填写 HeyGen 应用 Developers 页面创建的 API Key（按量付费的 API 额度）。插件通过 HeyGen 的 `X-Api-Key` 请求头发送。受限密钥需要视频、视频翻译、口型同步和图片（`images:write`）的写权限，以及数字人形象和图片（`images:read`）的读权限。
 - API 地址留空即使用 `https://api.heygen.com`。
 - 在渠道中添加要提供的模型，也可以通过模型映射以其他名称提供。
 
@@ -27,6 +27,7 @@ locale: zh-CN
 | `heygen-avatar-6-turbo` | `POST /v3/videos`，引擎 `heygen-avatar-6-turbo`（Avatar 6 Turbo，更快更便宜）；选项相同 |
 | `heygen-video-translate` | `POST /v3/video-translations` |
 | `heygen-lipsync` | `POST /v3/lipsyncs` |
+| `heygen-image-1` | `POST /v3/models/images`（HeyGen Image 1，模式 `identity_remix`），在 `GET /v3/models/images/{generation_id}` 轮询 |
 
 | 接口 | 功能 | 模型 |
 | --- | --- | --- |
@@ -37,21 +38,25 @@ locale: zh-CN
 | `GET /v3/video-translations/{video_translation_id}` | 查询翻译任务。 | `heygen-video-translate` |
 | `POST /v3/lipsyncs` | HeyGen 口型同步请求体：`video` 与要同步的 `audio`。 | `heygen-lipsync` |
 | `GET /v3/lipsyncs/{lipsync_id}` | 查询口型同步任务。 | `heygen-lipsync` |
+| `POST /v1/images/generations`、`POST /v1/images/edits` | OpenAI 图片接口。`prompt` 描述场景。人物照片放在 `identity_images`（1 到 5 个 URL、data URL 或 HeyGen 图片对象），编辑接口也可以用 `image` 以文件或 URL 提供。一张场景参考图放在 `reference_images`（或 `reference_image` 文件）。`n` 是图片数量（1 到 5），`size` 换算成最接近的 HeyGen 画幅（`auto` 由 HeyGen 决定），`seed` 原样传递。所有图片生成完后才返回。 | `heygen-image-1` |
+| `POST /v3/models/images` | HeyGen 原生请求体：`identity_images`（1 到 5 张）、最长 16,000 字符的 `prompt` 和/或一项 `reference_images`、`aspect_ratio`、`num_images`（1 到 5，默认 1）和 `seed`。 | `heygen-image-1` |
+| `GET /v3/models/images/{generation_id}` | 查询图片生成任务。每张图片带网关下载地址、`width`、`height` 和 `seed`。 | `heygen-image-1` |
 
-HeyGen 路径同时在 `/byaiden_heygen` 前缀下提供。OpenAI 风格的视频通过 `GET /v1/videos/{task_id}` 轮询，从 `GET /v1/videos/{task_id}/content` 下载。HeyGen 原生查询接口的返回中，视频、字幕、音频和封面地址都换成网关下载地址。
+HeyGen 路径同时在 `/byaiden_heygen` 前缀下提供。OpenAI 风格的视频通过 `GET /v1/videos/{task_id}` 轮询，从 `GET /v1/videos/{task_id}/content` 下载。HeyGen 原生查询接口的返回中，视频、字幕、音频、封面和生成图片的地址都换成网关下载地址。
 
 数字人形象和声音的 ID 来自 HeyGen 的列表接口（`GET /v3/avatars/looks`、`GET /v3/models/audio/voices`），插件不代理这些接口，请在 HeyGen 应用中或直接用 API Key 查询。选择引擎前请查看形象的 `supported_api_engines`，形象不支持的引擎会被 HeyGen 拒绝。
 
 ## 计费
 
-HeyGen 所有操作都按输出秒数计费。插件上报以下用量：
+HeyGen 的视频操作按输出秒数计费，HeyGen Image 1 按图片张数计费。插件上报以下用量：
 
 - Avatar III、IV、V：“数字人视频生成单价”（`seconds`）和“数字人类型”（`avatar_type`：`digital_twin`、`studio_avatar` 或 `photo_avatar`）。文案按估算的朗读时长预扣（约每秒 2.5 个英文单词或 4 个中日韩字符，按语速换算并留有余量）；音频预扣 300 秒。提交时还不知道形象类型，因此按该引擎最贵的类型预扣（Avatar III 为工作室数字人，IV、V 为数字分身；照片说话为照片数字人）。渲染期间插件通过 `GET /v3/avatars/looks/{id}` 读取形象类型，任务完成后按 HeyGen 返回的时长和实际类型结算。
 - Avatar 6（`heygen-avatar-6`、`heygen-avatar-6-turbo`）：“数字人视频生成单价”（`seconds`）、“输出分辨率”（`resolution`：`1080p` 或 `2k`）和“服务档位”（`service_tier`：`default` 或 `fast`）。HeyGen 对 Avatar 6 按分辨率和档位定价，与形象类型无关，因此不读取形象。秒数的预扣方式与其他数字人模型相同，完成后按返回时长结算；分辨率和档位取请求里的值（未填时为 1080p 和默认档）。加速档渲染最多快 2.5 倍，价格是默认档的 2 倍。
 - `heygen-video-translate`：“视频翻译单价”（`seconds`）、“翻译模式”（`mode`：`speed` 或 `precision`）和“是否仅翻译音频”（`audio_only`）。按 `start_time` 到 `end_time` 的区间预扣，没有 `end_time` 时预扣 300 秒，完成后按返回时长结算。
 - `heygen-lipsync`：“口型同步单价”（`seconds`）和“口型同步模式”（`mode`），预扣与结算方式同上。
+- `heygen-image-1`：“图片生成单价”（`image_count`）。按请求的张数预扣（`num_images`，OpenAI 图片接口为 `n`；默认 1 张），完成后按 HeyGen 实际交付的张数结算。失败或取消的任务不交付图片，预扣额度退回。如果不用表达式而用按次固定价格，网关会把该价格乘以图片张数。
 
-以下是按 HeyGen 自助 API 标价（帮助中心，2026 年 11 月；按分钟标价，按秒计费）写的推荐任务表达式，单位为美元。每个数字都是每秒单价（每分钟标价除以 60），收费与按分钟标价完全相同，模型广场也能把表达式显示成价格表。加价时把每个数字乘以利润系数，不要在末尾追加 `* 1.2` 之类的系数，否则模型广场无法显示价格表；网关按 美元 × 500000 扣额度。
+以下是按 HeyGen 自助 API 标价（[帮助中心](https://help.heygen.com/en/articles/10060327-heygen-api-pricing-credits-explained)，2026 年 11 月 9 日更新）写的推荐任务表达式，单位为美元。视频按分钟标价、按秒计费：视频表达式里的数字都是每秒单价（每分钟标价除以 60），收费与按分钟标价完全相同。下面所有表达式都能在模型广场显示成价格表。加价时把每个数字乘以利润系数，不要在末尾追加 `* 1.2` 之类的系数，否则模型广场无法显示价格表；网关按 美元 × 500000 扣额度。
 
 `heygen-avatar-iii`（数字分身每分钟 $0.60，工作室和照片数字人 $0.99）：
 
@@ -95,7 +100,13 @@ u("mode") == "precision" ? tier("precision", u("seconds") * 0.025) : u("audio_on
 u("mode") == "precision" ? tier("precision", u("seconds") * 0.029) : tier("speed", u("seconds") * 0.014)
 ```
 
-HeyGen 会不定期调整价格，企业合同价格也不同；保存前请在 HeyGen 后台核对。
+`heygen-image-1`（每张生成图片 $0.28，所有画幅相同，每个任务 1 到 5 张都按此价格）：
+
+```text
+tier("base", u("image_count") * 0.28)
+```
+
+HeyGen 会不定期调整价格，单独签约的价格也不同；保存前请在 HeyGen 后台核对。
 
 ## 示例
 
@@ -113,6 +124,13 @@ curl https://your-gateway.example.com/v3/video-translations \
   -d '{"video": {"type": "url", "url": "https://example.com/talk.mp4"}, "output_language": "Spanish (Spain)", "mode": "speed"}'
 ```
 
+```bash
+curl https://your-gateway.example.com/v1/images/generations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "heygen-image-1", "prompt": "火车窗边的半身像，穿藏青色羊毛大衣，柔和的日光。", "identity_images": ["https://example.com/me-1.jpg", "https://example.com/me-2.jpg"], "n": 2, "size": "1024x1536", "response_format": "b64_json"}'
+```
+
 ## 经由另一个 New API 网关
 
 另一个网关可以通过你的网关转售 HeyGen。两个网关都要安装本插件的同一版本：
@@ -122,13 +140,16 @@ curl https://your-gateway.example.com/v3/video-translations \
 
 外层网关把 HeyGen 原生请求发到第一个网关的 `/byaiden_heygen/v3/...` 路径，用令牌作为 Bearer 密钥，在那里轮询任务，并通过第一个网关的下载地址取回结果。请把第一个网关的服务器地址（`ServerAddress`）设成外层网关能访问的地址，下载地址由它生成。每个网关用自己的任务表达式向自己的用户计费，上面的表达式在两个网关上都适用。
 
-- 两个网关都按 HeyGen 返回的时长结算秒数。Avatar 6 在两个网关上按相同的分辨率和档位结算。
+- 两个网关都按 HeyGen 返回的时长结算秒数。Avatar 6 在两个网关上按相同的分辨率和档位结算。HeyGen Image 1 在两个网关上都按实际交付的张数结算。
 - 第一个网关不提供 HeyGen 的形象列表，外层网关读不到形象类型，按预扣类型结算：Avatar III 为工作室数字人，IV 和 V 为数字分身。Avatar IV 和 V 上这与实际类型价格相同；Avatar III 上数字分身视频在外层网关按工作室数字人的价格计费。照片数字人始终按照片数字人计费。
 
 ## 限制
 
-- 媒体须为公开的 `http(s)` URL；照片说话的图片也可以是 base64 或 multipart 上传。HeyGen 的 `asset_id` 会被拒绝，因为它指向网关自己 HeyGen 账号中的文件。
+- 媒体须为公开的 `http(s)` URL；照片说话的图片也可以是 base64 或 multipart 上传。HeyGen Image 1 接受公开的 `https` URL（HeyGen 不跟随重定向，最多下载 16 MiB）、data URL、base64（图片数据最多 5 MiB）或 multipart 上传。HeyGen 的 `asset_id` 会被拒绝，因为它指向网关自己 HeyGen 账号中的文件。
 - `callback_url`、`callback_id`、`output_upload(s)` 和 `watermark` 会被拒绝，请轮询任务。
+- HeyGen Image 1 每个任务生成 1 到 5 张同一人物的 PNG，最大 3840 × 2160，同一任务的图片尺寸相同。每张人物照片和参考图都必须只有一个人，否则任务以 `no_face_detected` 或 `multiple_faces_detected` 失败，并指出需要替换的照片。
+- 在 `POST /v1/images/generations` 和 `/v1/images/edits` 上，返回的 `url` 是 HeyGen 自己的预签名图片链接，会过期。需要图片本身时请设置 `response_format` 为 `b64_json`，或在 `GET /v3/models/images/{generation_id}` 查询任务以获得网关下载地址。`mask`、`quality`、`style`、`background`、`output_format` 和流式输出会被拒绝，HeyGen Image 1 没有这些选项。
+- 图片任务提交时把网关任务 ID 作为 HeyGen 的 `Idempotency-Key` 发送，重复提交会返回第一次的任务，不会再生成（和收费）一次。HeyGen Image 1 任务提交后无法取消。
 - 单个数字人场景最长 30 分钟。不提供 Studio 多场景、电影感数字人、Video Agent、模板、HeyGen Video（`/v3/models/videos`）和 Avatar 6 的模型接口（`/v3/models/avatars`，参考照片或视频加语音）；Avatar 6 通过 `/v3/videos` 提供。
 - Avatar 6 只输出 `1080p` 或 `2k`，也只有 Avatar 6 能输出 `2k` 或使用 `service_tier` `fast`。形象的 `supported_api_engines` 里须列有 Avatar 6 引擎。
 - 每个翻译请求只对应一种目标语言，多种语言请分别提交。

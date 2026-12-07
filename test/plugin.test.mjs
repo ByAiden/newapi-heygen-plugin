@@ -461,3 +461,261 @@ test("a missing ctx.upstream means the vendor", () => {
   assert.equal(request.headers["X-Api-Key"], "hg-test");
   assert.equal(request.body.model, undefined);
 });
+
+// HeyGen Image 1 (heygen-image-1): POST /v3/models/images, polled at
+// GET /v3/models/images/{generation_id}, billed per image.
+const ID1 = "https://x.example/face-1.png";
+const IMAGE = { model: "heygen-image-1", identity_images: [ID1], prompt: "A waist-up portrait by a train window" };
+const imageDone = {
+  data: {
+    generation_id: "gen_vendor_1",
+    status: "completed",
+    model: "heygen-image-1",
+    num_images: 2,
+    created_at: 1700000000,
+    images: [
+      { image_id: "img_vendor_1", image_url: "https://cdn.heygen.example/1.png?sig=a", width: 2160, height: 2880, seed: 42 },
+      { image_id: "img_vendor_2", image_url: "https://cdn.heygen.example/2.png?sig=b", width: 2160, height: 2880, seed: 43 },
+    ],
+  },
+};
+
+test("HeyGen Image 1: native route submits to /v3/models/images", () => {
+  const intent = native.createImage(json(IMAGE));
+  assert.equal(intent.model, "heygen-image-1");
+  assert.equal(intent.action, "image_generation");
+  const request = plugin.buildSubmitRequest(driver(intent));
+  assert.equal(request.url, BASE + "/v3/models/images");
+  assert.equal(request.method, "POST");
+  assert.equal(request.headers["X-Api-Key"], "hg-test");
+  assert.equal(request.headers["Idempotency-Key"], "task_new");
+  assert.equal(request.headers.Authorization, undefined);
+  assert.deepEqual(request.body, { identity_images: [{ type: "url", url: ID1 }], prompt: IMAGE.prompt, num_images: 1, model: "heygen-image-1" });
+  assert.equal(new URL(request.url).host, new URL(meta.baseUrl).host);
+  // Every documented field, with base64 and a data URL.
+  const full = native.createImage(json({
+    model: "heygen-image-1",
+    mode: "identity_remix",
+    identity_images: [{ type: "url", url: ID1 }, "data:image/PNG;base64,AAAA", { type: "base64", media_type: "image/jpeg", data: "BBBB" }],
+    reference_images: [{ type: "url", url: "https://x.example/scene.jpg" }],
+    prompt: "  Keep the pose, change the coat  ",
+    aspect_ratio: "3:4",
+    num_images: 5,
+    seed: 4294967295,
+  }));
+  assert.deepEqual(plugin.buildSubmitRequest(driver(full)).body, {
+    identity_images: [{ type: "url", url: ID1 }, { type: "base64", media_type: "image/png", data: "AAAA" }, { type: "base64", media_type: "image/jpeg", data: "BBBB" }],
+    reference_images: [{ type: "url", url: "https://x.example/scene.jpg" }],
+    prompt: "Keep the pose, change the coat",
+    aspect_ratio: "3:4",
+    num_images: 5,
+    seed: 4294967295,
+    model: "heygen-image-1",
+  });
+  // A reference alone is enough; the model defaults on the native route.
+  const reference = native.createImage(json({ identity_images: [ID1], reference_images: ["https://x.example/scene.jpg"] }));
+  assert.equal(reference.model, "heygen-image-1");
+  // A gateway task id HeyGen cannot take as a key is left out.
+  assert.equal(plugin.buildSubmitRequest(driver(intent, { publicTaskId: "bad key/1" })).headers["Idempotency-Key"], undefined);
+  // The image model is refused on the video route, and video models on the image route.
+  assert.throws(() => native.createVideo(json(Object.assign({}, AVATAR, { model: "heygen-image-1" }))), /not served on this endpoint/);
+  assert.throws(() => native.createImage(json(Object.assign({}, IMAGE, { model: "heygen-avatar-iv" }))), /not served on this endpoint/);
+});
+
+test("HeyGen Image 1 validation errors", () => {
+  const bad = (patch, pattern) => assert.throws(() => native.createImage(json(Object.assign({}, IMAGE, patch))), pattern);
+  bad({ identity_images: undefined }, /identity_images is required/);
+  bad({ identity_images: [] }, /array of 1 to 5 images/);
+  bad({ identity_images: [1, 2, 3, 4, 5, 6].map((n) => "https://x.example/f" + n + ".png") }, /array of 1 to 5 images/);
+  bad({ identity_images: "https://x.example/f.png" }, /array of 1 to 5 images/);
+  bad({ identity_images: [{ type: "asset_id", asset_id: "a1" }] }, /asset_id is not supported/);
+  bad({ identity_images: ["http://x.example/f.png"] }, /https URL/);
+  bad({ identity_images: [{ type: "base64", media_type: "video/mp4", data: "AAAA" }] }, /image\/\* type/);
+  bad({ identity_images: [{ type: "base64", media_type: "image/png", data: "A".repeat(7 * 1024 * 1024) }] }, /at most 5 MiB/);
+  bad({ reference_images: ["https://x.example/a.png", "https://x.example/b.png"] }, /reference_images must be an array of 1 to 1 image$/);
+  bad({ reference_image: "https://x.example/a.png" }, /one-item array/);
+  bad({ prompt: undefined }, /prompt or reference_images is required/);
+  bad({ prompt: "   " }, /must not be blank/);
+  bad({ prompt: ["a"] }, /prompt must be a string/);
+  bad({ prompt: "x".repeat(16001) }, /at most 16000/);
+  bad({ aspect_ratio: "21:9" }, /aspect_ratio must be one of/);
+  bad({ num_images: 6 }, /num_images must be an integer from 1 to 5/);
+  bad({ num_images: 1.5 }, /num_images/);
+  bad({ seed: -1 }, /seed must be an integer/);
+  bad({ seed: 4294967296 }, /seed must be an integer/);
+  bad({ mode: "edit" }, /identity_remix/);
+  bad({ callback_url: "https://hook" }, /query the generation instead/);
+  bad({ width: 1024 }, /width is not supported/);
+});
+
+test("HeyGen Image 1 reserves and settles per image", () => {
+  const intent = native.createImage(json(Object.assign({}, IMAGE, { num_images: 3 })));
+  assert.deepEqual(plugin.extractUsage(driver(intent)), { image_count: 3 });
+  assert.deepEqual(plugin.extractUsage(driver(intent, { usagePurpose: "billing_ratios" })), { image_count: 3 });
+  assert.deepEqual(plugin.extractUsage(driver(native.createImage(json(IMAGE)))), { image_count: 1 });
+  // Seconds-billed models still have no ratio to scale.
+  assert.equal(plugin.extractUsage(driver(native.createVideo(json(AVATAR)), { usagePurpose: "billing_ratios" })), null);
+  const parsed = plugin.parseSubmitResponse(driver(intent), { statusCode: 202, headers: {}, body: { data: { generation_id: "gen_vendor_1", status: "pending" } } });
+  assert.deepEqual(parsed, { taskId: "gen_vendor_1", taskData: { generation_id: "gen_vendor_1", status: "pending" } });
+  assert.throws(() => plugin.parseSubmitResponse(driver(intent), { statusCode: 202, headers: {}, body: { data: { status: "pending" } } }), /did not return a job id/);
+  const q = query("heygen-image-1", "image_generation", { taskId: "gen_vendor_1" });
+  const request = plugin.buildQueryRequest(q);
+  assert.equal(request.url, BASE + "/v3/models/images/gen_vendor_1");
+  assert.equal(request.method, "GET");
+  assert.equal(request.headers["X-Api-Key"], "hg-test");
+  const poll = (body) => plugin.parseTaskResult(q, body, { status: 200, headers: {} });
+  assert.deepEqual(poll({ data: { status: "pending", images: [] } }), { status: "QUEUED" });
+  assert.deepEqual(poll(imageDone), { status: "SUCCESS", progress: "100%" });
+  assert.equal(poll({ data: { status: "completed", images: [] } }).status, "FAILURE");
+  assert.equal(poll({ data: { status: "completed", images: [{ width: 1 }] } }).status, "FAILURE", "a vendor image without a URL is no output");
+  assert.deepEqual(poll({ data: { status: "failed", images: [], failure_code: "no_face_detected", failure_message: "identity_images[0] has no face" } }), { status: "FAILURE", reason: "identity_images[0] has no face (no_face_detected)" });
+  assert.equal(poll({ data: { status: "cancelled", failure_code: "generation_cancelled" } }).status, "FAILURE");
+  assert.equal(poll({ data: { status: "mystery" } }).status, "UNKNOWN");
+  assert.deepEqual(plugin.extractUsageOnComplete(q, {}, imageDone), { image_count: 2 });
+  assert.equal(plugin.extractUsageOnComplete(q, {}, { data: { status: "pending", images: [] } }), null);
+  assert.equal(plugin.extractUsageOnComplete(q, {}, { data: { status: "completed", images: [] } }), null);
+});
+
+test("HeyGen Image 1 artifacts, fresh download URLs and presenters", () => {
+  const task = { taskId: "gen_vendor_1", status: "SUCCESS", action: "image_generation", model: "heygen-image-1", upstreamModel: "heygen-image-1", data: imageDone };
+  assert.deepEqual(plugin.listArtifacts(task), [
+    { key: "image-1", type: "image", mimeType: "image/png" },
+    { key: "image-2", type: "image", mimeType: "image/png" },
+  ]);
+  fetched.length = 0;
+  fetchImpl = () => ({ status: 200, headers: {}, body: { data: { status: "completed", images: [{ image_url: "https://cdn.heygen.example/1.png?sig=fresh" }, { image_url: "https://cdn.heygen.example/2.png?sig=fresh" }] } } });
+  const ctx = Object.assign(query("heygen-image-1", "image_generation"), { upstreamTaskId: "gen_vendor_1", artifactKey: "image-2", clientRequest: { method: "GET" }, data: imageDone });
+  assert.deepEqual(plugin.buildContentRequest(ctx), { url: "https://cdn.heygen.example/2.png?sig=fresh", method: "GET", credentialless: true });
+  assert.equal(fetched[0].url, BASE + "/v3/models/images/gen_vendor_1");
+  fetchImpl = () => ({ status: 500, headers: {}, body: "" });
+  assert.equal(plugin.buildContentRequest(ctx).url, "https://cdn.heygen.example/2.png?sig=b");
+  assert.throws(() => plugin.buildContentRequest(Object.assign({}, ctx, { artifactKey: "image-3" })), /artifact_not_found/);
+  fetchImpl = () => {
+    throw new Error("utils.fetch is not available");
+  };
+  assert.deepEqual(native.imageCreated({}, { task_id: "task_pub", data: { generation_id: "gen_vendor_1", status: "pending" } }), { data: { generation_id: "task_pub", status: "pending" } });
+  const shown = native.imageStatus({ artifacts: { "image-1": { url: "https://gw.example/a/1" }, "image-2": { url: "https://gw.example/a/2" } } }, { task_id: "task_pub", status: "SUCCESS", data: imageDone });
+  assert.deepEqual(shown, {
+    data: {
+      generation_id: "task_pub",
+      status: "completed",
+      model: "heygen-image-1",
+      num_images: 2,
+      created_at: 1700000000,
+      images: [
+        { image_url: "https://gw.example/a/1", width: 2160, height: 2880, seed: 42 },
+        { image_url: "https://gw.example/a/2", width: 2160, height: 2880, seed: 43 },
+      ],
+    },
+  });
+  const text = JSON.stringify(shown);
+  assert.ok(!text.includes("cdn.heygen.example") && !text.includes("vendor"), "no HeyGen ids or CDN links");
+  // Without gateway download addresses the image URLs are left out.
+  assert.deepEqual(native.imageStatus({ artifacts: {} }, { task_id: "task_pub", status: "SUCCESS", data: imageDone }).data.images[0], { width: 2160, height: 2880, seed: 42 });
+  const failed = native.imageStatus({ artifacts: {} }, { task_id: "task_pub", status: "FAILURE", fail_reason: "timeout", data: { data: { status: "pending", images: [] } } });
+  assert.equal(failed.data.status, "failed");
+  assert.equal(failed.data.failure_code, "gateway_failed");
+  const cancelled = native.imageStatus({ artifacts: {} }, { task_id: "task_pub", status: "FAILURE", data: { data: { status: "cancelled", failure_code: "generation_cancelled", images: [] } } });
+  assert.equal(cancelled.data.failure_code, "generation_cancelled");
+});
+
+test("HeyGen Image 1 on the OpenAI Images API", () => {
+  const ctx = (value, operation) => Object.assign(json(value), { protocol: "openai_image", operation: operation || "generate", model: "heygen-image-1" });
+  const intent = protocols.openai_image.decodeRequest(ctx({ model: "heygen-image-1", prompt: "On a beach at sunset", n: 2, size: "1024x1536", seed: 7, response_format: "b64_json", identity_images: [ID1] }));
+  assert.equal(intent.model, "heygen-image-1");
+  assert.deepEqual(intent.requestBody, { model: "heygen-image-1", identity_images: [{ type: "url", url: ID1 }], prompt: "On a beach at sunset", aspect_ratio: "2:3", num_images: 2, seed: 7 });
+  assert.deepEqual(plugin.extractUsage(driver(intent)), { image_count: 2 });
+  assert.equal(protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, size: "1920x1080" })).requestBody.aspect_ratio, "16:9");
+  assert.equal(protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, size: "auto" })).requestBody.aspect_ratio, undefined);
+  assert.equal(protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, size: "1024x1024", aspect_ratio: "4:5" })).requestBody.aspect_ratio, "4:5");
+  // JSON edits: OpenAI's images[].image_url, a data URL included.
+  const edit = protocols.openai_image.decodeRequest(ctx({ prompt: "p", images: [{ image_url: ID1 }, { image_url: "data:image/webp;base64,CCCC" }], reference_images: [{ image_url: "https://x.example/scene.jpg" }] }, "edit"));
+  assert.deepEqual(edit.requestBody.identity_images, [{ type: "url", url: ID1 }, { type: "base64", media_type: "image/webp", data: "CCCC" }]);
+  assert.deepEqual(edit.requestBody.reference_images, [{ type: "url", url: "https://x.example/scene.jpg" }]);
+  // Multipart edits: image files are the person, a reference_image file the scene.
+  const file = (field, n, mimeType) => ({ ref: "request_file:" + field + n, field: field, filename: "f" + n + ".png", mimeType: mimeType || "image/png", size: 10 });
+  const upload = protocols.openai_image.decodeRequest({ protocol: "openai_image", operation: "edit", model: "heygen-image-1", body: { kind: "multipart", fields: { prompt: ["Keep the train window"], n: ["3"], seed: ["11"] }, files: [file("image[]", 1), file("image[]", 2, "image/JPEG"), file("reference_image", 3)] } });
+  assert.deepEqual(upload.requestBody, {
+    model: "heygen-image-1",
+    identity_images: [
+      { type: "base64", media_type: "image/png", data: { __fileRef: "request_file:image[]1", encoding: "base64", maxBytes: 5242880 } },
+      { type: "base64", media_type: "image/jpeg", data: { __fileRef: "request_file:image[]2", encoding: "base64", maxBytes: 5242880 } },
+    ],
+    reference_images: [{ type: "base64", media_type: "image/png", data: { __fileRef: "request_file:reference_image3", encoding: "base64", maxBytes: 5242880 } }],
+    prompt: "Keep the train window",
+    num_images: 3,
+    seed: 11,
+  });
+  assert.deepEqual(plugin.buildSubmitRequest(driver(upload)).body.identity_images[0].data, { __fileRef: "request_file:image[]1", encoding: "base64", maxBytes: 5242880 });
+  const multipart = (fields, files) => ({ protocol: "openai_image", operation: "edit", model: "heygen-image-1", body: { kind: "multipart", fields: fields, files: files } });
+  assert.equal(protocols.openai_image.decodeRequest(multipart({ prompt: ["p"], identity_images: ['["' + ID1 + '"]'] }, [])).requestBody.identity_images[0].url, ID1);
+  assert.throws(() => protocols.openai_image.decodeRequest(multipart({ prompt: ["p"] }, [file("mask", 1)])), /unexpected file field: mask/);
+  assert.throws(() => protocols.openai_image.decodeRequest(multipart({ prompt: ["p"] }, [file("image", 1, "application/pdf")])), /must be an image/);
+  assert.throws(() => protocols.openai_image.decodeRequest(multipart({ prompt: ["p"] }, [file("image", 1), file("reference_image", 2), file("reference_image", 3)])), /reference_images must be an array of 1 to 1 image/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p" })), /identity_images is required/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, mask: "https://x/m.png" })), /takes no mask/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, quality: "high" })), /quality is not supported/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, stream: true })), /stream is not supported/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, n: 6 })), /num_images must be an integer from 1 to 5/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, size: "big" })), /size must be WIDTHxHEIGHT/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, response_format: "png" })), /response_format/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, style: "vivid" })), /style is not supported/);
+  assert.throws(() => protocols.openai_image.decodeRequest(ctx({ prompt: "p", image: ID1, foo: 1 })), /foo is not supported/);
+  assert.deepEqual(protocols.openai_image.render({}, { status: "SUCCESS", data: imageDone }), { data: [{ url: "https://cdn.heygen.example/1.png?sig=a" }, { url: "https://cdn.heygen.example/2.png?sig=b" }] });
+});
+
+test("new_api: HeyGen Image 1 through the middle gateway", () => {
+  fetched.length = 0;
+  const intent = native.createImage(json(Object.assign({}, IMAGE, { num_images: 2 })));
+  const request = plugin.buildSubmitRequest(driver(intent, viaGateway));
+  assert.equal(request.url, MIDDLE + "/" + meta.key + "/v3/models/images");
+  assert.equal(request.headers.Authorization, "Bearer sk-middle");
+  assert.equal(request.headers["X-Api-Key"], undefined);
+  assert.equal(request.headers["Idempotency-Key"], undefined);
+  assert.equal(request.body.model, "heygen-image-1");
+  // The middle plugin decodes the body the outer layer sends and reserves the same.
+  const middle = native.createImage(json(request.body));
+  assert.deepEqual(plugin.extractUsage(driver(middle)), plugin.extractUsage(driver(intent, viaGateway)));
+  const created = native.imageCreated({}, { task_id: "task_mid", data: { data: { generation_id: "gen_vendor_1", status: "pending" } } });
+  const parsed = plugin.parseSubmitResponse(driver(intent, viaGateway), { statusCode: 200, headers: {}, body: created });
+  assert.equal(parsed.taskId, "task_mid");
+  const q = query("heygen-image-1", "image_generation", Object.assign({ taskId: "task_mid" }, viaGateway));
+  assert.equal(plugin.buildQueryRequest(q).url, MIDDLE + "/" + meta.key + "/v3/models/images/task_mid");
+  // The middle's presenter output, with and without its download addresses.
+  const signed = native.imageStatus({ artifacts: { "image-1": { url: "https://middle.example/signed/1" }, "image-2": { url: "https://middle.example/signed/2" } } }, { task_id: "task_mid", status: "SUCCESS", data: imageDone });
+  const bare = native.imageStatus({ artifacts: {} }, { task_id: "task_mid", status: "SUCCESS", data: imageDone });
+  for (const rendered of [signed, bare]) {
+    assert.equal(plugin.parseTaskResult(q, rendered, { statusCode: 200 }).status, "SUCCESS");
+    assert.deepEqual(plugin.extractUsageOnComplete(q, {}, rendered), { image_count: 2 });
+    assert.deepEqual(plugin.listArtifacts({ status: "SUCCESS", action: "image_generation", model: "heygen-image-1", upstreamModel: "heygen-image-1", data: rendered }).map((a) => a.key), ["image-1", "image-2"]);
+  }
+  assert.deepEqual(protocols.openai_image.render({}, { status: "SUCCESS", data: signed }), { data: [{ url: "https://middle.example/signed/1" }, { url: "https://middle.example/signed/2" }] });
+  assert.equal(fetched.length, 0);
+});
+
+test("HeyGen Image 1 hooks do not mutate their arguments", () => {
+  const intent = native.createImage(json(Object.assign({}, IMAGE, { identity_images: ["data:image/png;base64,AAAA", ID1] })));
+  const ctx = driver(intent);
+  const before = JSON.stringify(ctx);
+  plugin.buildSubmitRequest(ctx);
+  plugin.extractUsage(ctx);
+  plugin.parseSubmitResponse(ctx, { statusCode: 202, headers: {}, body: { data: { generation_id: "g" } } });
+  assert.equal(JSON.stringify(ctx), before);
+  const q = query("heygen-image-1", "image_generation");
+  const done = JSON.parse(JSON.stringify(imageDone));
+  plugin.parseTaskResult(q, done, { status: 200, headers: {} });
+  plugin.extractUsageOnComplete(q, {}, done);
+  assert.deepEqual(done, imageDone);
+});
+
+test("every HeyGen path is v3: no v1 or v2 endpoint remains", () => {
+  const source = readFileSync(new URL("../plugin.js", import.meta.url), "utf8");
+  for (const route of meta.routes) assert.match(route.path, /^\/v3\//);
+  assert.equal(source.match(/["'`]\/v[12]\//g), null);
+  assert.equal(source.match(/\/v[12]\/[a-z_]+[./]/g), null);
+  assert.deepEqual(meta.protocols.map((p) => [p.name, p.models]), [
+    ["openai_video", ["heygen-avatar-iii", "heygen-avatar-iv", "heygen-avatar-v", "heygen-avatar-6", "heygen-avatar-6-turbo"]],
+    ["openai_image", ["heygen-image-1"]],
+  ]);
+  assert.ok(meta.models.includes("heygen-image-1"));
+});
