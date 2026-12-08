@@ -192,7 +192,7 @@
         }
       ],
       "expected": {
-        "taskId": "vid_1",
+        "taskId": "video:vid_1",
         "taskData": {
           "video_id": "vid_1",
           "status": "waiting"
@@ -1349,7 +1349,7 @@
         }
       ],
       "expected": {
-        "taskId": "vid_6",
+        "taskId": "video:vid_6",
         "taskData": {
           "video_id": "vid_6",
           "status": "pending"

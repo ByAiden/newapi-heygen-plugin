@@ -48,7 +48,7 @@ test("manifest follows the community rules", () => {
 });
 
 test("meta is a plain JSON literal", () => {
-  const source = readFileSync(new URL("../plugin.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../plugin.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const start = source.indexOf("export const meta = ") + "export const meta = ".length;
   const end = source.indexOf("\n};\n", start) + 2;
   const literal = source.slice(start, end).replace(/^\s*\/\/[^\n]*\n/gm, "");
@@ -137,7 +137,7 @@ test("reservation estimates script length and the dearest avatar type", () => {
 test("submit response keeps the video id and the look to price", () => {
   const intent = native.createVideo(json(AVATAR));
   const parsed = plugin.parseSubmitResponse(driver(intent), { statusCode: 200, headers: {}, body: { data: { video_id: "vid_1", status: "waiting" } } });
-  assert.equal(parsed.taskId, "vid_1");
+  assert.equal(parsed.taskId, "video:vid_1");
   assert.deepEqual(parsed.state, { avatar_id: "look_1", lookups: 0 });
   assert.throws(() => plugin.parseSubmitResponse(driver(intent), { statusCode: 200, headers: {}, body: { data: {} } }), /job id/);
 });
@@ -196,11 +196,11 @@ test("artifacts, download and presenters", () => {
   assert.equal(fallback.url, "https://cdn/s.srt");
   assert.throws(() => plugin.buildContentRequest(Object.assign(driver({ action: "avatar_video", model: "heygen-avatar-iv" }), { artifactKey: "audio", data, upstreamTaskId: "", clientRequest: { method: "GET", headers: {} } })), /artifact_not_found/);
   const shown = native.videoStatus({ artifacts: { video: { url: "https://gw/video" } } }, { task_id: "task_pub", status: "SUCCESS", data });
-  assert.deepEqual(shown, { data: { id: "task_pub", status: "completed", duration: 5, video_url: "https://gw/video" } });
+  assert.deepEqual(shown, { data: { id: "task_pub", status: "completed", duration: 5, video_url: "https://gw/video", heygen_video_id: "vid_1", heygen_video_url: "https://cdn/v.mp4?sig=1" } });
   const gatewayFailed = native.videoStatus({ artifacts: {} }, { task_id: "task_pub", status: "FAILURE", fail_reason: "timeout", data: { data: { status: "processing" } } });
   assert.equal(gatewayFailed.data.status, "failed");
   assert.equal(gatewayFailed.data.failure_code, "gateway_failed");
-  assert.deepEqual(native.videoCreated({}, { task_id: "task_pub", data: { video_id: "vid_1", status: "waiting" } }), { data: { video_id: "task_pub", status: "waiting" } });
+  assert.deepEqual(native.videoCreated({}, { task_id: "task_pub", data: { video_id: "vid_1", status: "waiting" } }), { data: { video_id: "task_pub", status: "waiting", heygen_video_id: "vid_1" } });
 });
 
 test("video translation: one language, mode and audio-only facts", () => {
@@ -269,7 +269,7 @@ test("hooks do not mutate their arguments", () => {
 });
 
 test("PLUGIN_KEY matches meta.key and new_api is declared", () => {
-  const source = readFileSync(new URL("../plugin.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../plugin.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.equal(source.match(/const PLUGIN_KEY = "([^"]+)";/)[1], meta.key);
   assert.deepEqual(meta.upstreams, ["vendor", "new_api"]);
 });
@@ -709,7 +709,7 @@ test("HeyGen Image 1 hooks do not mutate their arguments", () => {
 });
 
 test("every HeyGen path is v3: no v1 or v2 endpoint remains", () => {
-  const source = readFileSync(new URL("../plugin.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../plugin.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   for (const route of meta.routes) assert.match(route.path, /^\/v3\//);
   assert.equal(source.match(/["'`]\/v[12]\//g), null);
   assert.equal(source.match(/\/v[12]\/[a-z_]+[./]/g), null);

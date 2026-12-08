@@ -47,6 +47,30 @@ The HeyGen paths are also served under `/byaiden_heygen`. For OpenAI-style video
 
 Avatar and voice ids come from HeyGen's list endpoints (`GET /v3/avatars/looks`, `GET /v3/models/audio/voices`), which the plugin does not proxy; look them up in the HeyGen app or with the API key directly. Before choosing an engine, check `supported_api_engines` on the look; HeyGen rejects an engine the look does not support.
 
+## Avatar cloning, voice cloning, Video Agent and HyperFrames
+
+Upload and activate plugin 1.4.0, then add the models below to the channel. Call the gateway with your New API token. A restricted HeyGen API key needs read and write permission for the operations you enable. Follow-up turns and avatar consent use the original channel. Keep the keys on that channel in the same HeyGen workspace.
+
+| Model | Submit | Query |
+| --- | --- | --- |
+| `heygen-avatar-clone` | `POST /v3/avatars` | `GET /v3/avatars/looks/{task_id}` |
+| `heygen-voice-clone` | `POST /v3/models/audio/voices` | `GET /v3/models/audio/voices/{task_id}` |
+| `heygen-video-agent` | `POST /v3/video-agents` | `GET /v3/video-agents/{session_id}` |
+| `heygen-hyperframes` | `POST /v3/hyperframes/renders` | `GET /v3/hyperframes/renders/{render_id}` |
+
+- **Avatar cloning.** Send `type: "photo"` or `type: "digital_twin"`, `name`, and `file: { "type": "url", "url": "https://…" }`. Poll by `task_id`. The create response's `avatar_item.id` and query response's `id` identify the HeyGen look used for rendering. Once the digital twin is trained or shows `pending_consent`, POST `{}` to `/v3/avatars/{task_id}/consent`. The subject opens `data.url` to complete HeyGen's consent flow. Poll `GET /v3/avatars/{task_id}` with the consent response's new `task_id` until `consent_status` is `accepted`.
+- **Voice cloning.** Send `mode: "instant"` or `mode: "professional"` and an `audio` array of URL or Base64 media objects. An instant clone requires `name` and one recording. A professional clone accepts 1 to 10 recordings and uses a training slot in the HeyGen workspace. Poll with `task_id` and use the returned `voice_id` when `status` is `ACTIVE`.
+- **Video Agent.** Send `{"prompt":"…","mode":"generate"}` for a one-shot video, or set `"mode":"chat"` for a conversation. Poll by the returned `session_id` for `status`, `messages` and `turn_complete`. At `reviewing` or `waiting_for_input` with `turn_complete: true`, submit `{"message":"…"}` to `POST /v3/video-agents/{session_id}`. Each reply returns the new turn's ID. A rendered turn provides the gateway's `video_url` and the upstream `heygen_video_id`.
+- **HyperFrames.** Submit `{"project":{"type":"url","url":"https://example.com/composition.zip"}}` or an inline ZIP as `type: "base64"`, `media_type: "application/zip"` and `data`. Poll by `render_id` and download from `video_url`.
+
+Shared channels use public media URLs or inline Base64. Configure usage expressions to bill per clone request or output second. The consent operation reports zero `requests`, and Agent turns with no video report zero `seconds`. HyperFrames also reports its resolution and the configured billing band for frame rate (up to 30, up to 60, or above 60 fps).
+
+### HeyGen video ID and links
+
+Continue to pass the gateway `id` to `GET /v1/videos/{id}` and `GET /v1/videos/{id}/content`. The query also includes the provider's `video_id`, `video_page_url` and temporary signed `video_url` when available. The app page follows HeyGen's access rules. The gateway's `/content` endpoint can refresh the download after the signature expires. The standard `POST /v1/videos` receipt returns the gateway ID. Use the plugin's native `POST /byaiden_heygen/v3/videos` if the create receipt must include `data.heygen_video_id`.
+
+For historical tasks, the plugin uses the stored HeyGen fields and can also recover the ID from a saved HeyGen dashboard page at `app.heygen.com/videos/{video_id}`. Links depend on the saved upstream response. Historical chained tasks need the middle gateway to have recorded or returned the official fields. Native query responses prefix these fields with `heygen_` and retain the gateway's existing download URL.
+
 ## Billing
 
 HeyGen bills video operations per second of output and HeyGen Image 1 per image. The plugin reports these facts:
@@ -151,7 +175,7 @@ The outer gateway sends HeyGen's own requests to the first gateway's `/byaiden_h
 - On `POST /v1/images/generations` and `/v1/images/edits`, a reply `url` is HeyGen's own presigned image link, which expires. Ask for `response_format` `b64_json` to receive the images themselves, or read the task on `GET /v3/models/images/{generation_id}` for gateway download addresses. `mask`, `quality`, `style`, `background`, `output_format` and streaming are refused; HeyGen Image 1 has no such options.
 - An image submission sends the gateway task id as HeyGen's `Idempotency-Key`, so a resent submission returns the first job instead of starting (and charging for) a second one. HeyGen Image 1 jobs cannot be cancelled once submitted.
 - `callback_url`, `callback_id`, `output_upload(s)` and `watermark` are refused; poll the task instead.
-- One avatar scene runs up to 30 minutes. Studio (multi-scene), cinematic avatar, Video Agent, templates, HeyGen Video (`/v3/models/videos`) and the Avatar 6 Model API (`/v3/models/avatars`, a reference photo or video plus speech audio) are not offered; Avatar 6 is served on `/v3/videos`.
+- One avatar scene runs up to 30 minutes. Studio (multi-scene), cinematic avatar, templates, HeyGen Video (`/v3/models/videos`) and the Avatar 6 Model API (`/v3/models/avatars`, a reference photo or video plus speech audio) are not offered; Avatar 6 is served on `/v3/videos`.
 - Avatar 6 renders `1080p` or `2k` only, and only Avatar 6 renders `2k` or takes `service_tier` `fast`. A look must list the Avatar 6 engines in its `supported_api_engines`.
 - A translation covers one target language; send one request per language.
 - `seconds` cannot be set: the script or audio sets the video length.
