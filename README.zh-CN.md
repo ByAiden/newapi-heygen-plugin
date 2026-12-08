@@ -46,6 +46,30 @@ HeyGen 路径同时在 `/byaiden_heygen` 前缀下提供。OpenAI 风格的视�
 
 数字人形象和声音的 ID 来自 HeyGen 的列表接口（`GET /v3/avatars/looks`、`GET /v3/models/audio/voices`），插件不代理这些接口，请在 HeyGen 应用中或直接用 API Key 查询。选择引擎前请查看形象的 `supported_api_engines`，形象不支持的引擎会被 HeyGen 拒绝。
 
+## 形象克隆、音色克隆、Video Agent 和 HyperFrames
+
+将插件上传并启用为 1.4.0，然后在渠道中添加下表的模型。使用 New API 令牌调用这些接口。启用限制权限的 HeyGen 密钥时，给所用操作配置对应的读写权限。形象授权和 Video Agent 续聊使用创建任务时的渠道，渠道内的密钥应属于同一个 HeyGen 工作区。
+
+| 模型 | 创建 | 查询 |
+| --- | --- | --- |
+| `heygen-avatar-clone` | `POST /v3/avatars` | `GET /v3/avatars/looks/{task_id}` |
+| `heygen-voice-clone` | `POST /v3/models/audio/voices` | `GET /v3/models/audio/voices/{task_id}` |
+| `heygen-video-agent` | `POST /v3/video-agents` | `GET /v3/video-agents/{session_id}` |
+| `heygen-hyperframes` | `POST /v3/hyperframes/renders` | `GET /v3/hyperframes/renders/{render_id}` |
+
+- **克隆形象**。提交 `type: "photo"` 或 `type: "digital_twin"`、`name` 和 `file: { "type": "url", "url": "https://…" }`。用返回的 `task_id` 查询训练，`avatar_item.id`（创建）或 `id`（查询）是能传给视频接口的 HeyGen 形象 ID。数字分身训练完成或进入 `pending_consent` 后，用该任务的 `task_id` 调用 `POST /v3/avatars/{task_id}/consent`，请求体为 `{}`。让本人打开返回的 `data.url` 完成授权，随后用授权响应的新 `task_id` 调用 `GET /v3/avatars/{task_id}`，等待 `consent_status` 为 `accepted`。
+- **克隆音色**。提交 `mode: "instant"` 或 `mode: "professional"` 和 `audio` 数组，数组元素是 URL 或 Base64 媒体对象。即时克隆需要 `name` 和一段录音，专业克隆接受 1 至 10 段。用 `task_id` 查询，`status` 为 `ACTIVE` 时可在视频请求里使用返回的 `voice_id`。专业音色创建使用 HeyGen 工作区已有的训练名额。
+- **Video Agent**。提交 `{"prompt":"…","mode":"generate"}` 一次成片，或用 `"mode":"chat"` 进入多轮对话。用响应的 `session_id` 查询本轮。查询同时返回 `status`、`messages` 和 `turn_complete`。在 `reviewing` 或 `waiting_for_input` 且 `turn_complete` 为 `true` 时，用本轮的 `session_id` 向 `POST /v3/video-agents/{session_id}` 发送 `{"message":"…"}`。每次回复都返回新的 `session_id`。成片轮次的 `video_url` 是网关下载地址，`heygen_video_id` 是 HeyGen 返回的成片标识。
+- **HyperFrames**。提交 `{"project":{"type":"url","url":"https://example.com/composition.zip"}}`，也可用 `type: "base64"`、`media_type: "application/zip"` 和 `data` 内联 ZIP。使用返回的 `render_id` 查询，完成后从 `video_url` 下载。
+
+共享渠道使用公开媒体 URL 或内联 Base64。支持按克隆请求次数和输出视频秒数配置价格。形象授权的 `requests` 为 0，无成片的 Agent 对话轮次按 `seconds = 0` 结算，HyperFrames 还报告分辨率和帧率档位（至多 30、至多 60、超过 60 fps）。要按这些字段结算，请在管理后台为模型设置用量表达式。
+
+### 查询 HeyGen 官方视频信息
+
+视频接口的 `id` 仍用于 `GET /v1/videos/{id}` 和 `GET /v1/videos/{id}/content`。查询响应在有值时还会返回 `video_id`（HeyGen 官方视频 ID）、`video_page_url`（HeyGen 应用页面）和 `video_url`（临时签名下载地址）。页面按 HeyGen 的权限打开，签名过期后可继续用网关的 `/content` 下载。原版 New API 的 `POST /v1/videos` 创建回执提供网关 ID。如果提交时就需要官方 ID，请用插件原生接口 `POST /byaiden_heygen/v3/videos` 并读取 `data.heygen_video_id`。
+
+对于已完成的历史任务，插件从保存的响应读取官方字段，也可以从 `app.heygen.com/videos/{video_id}` 形式的 HeyGen 管理页面地址恢复官方 ID。链接以已保存的 HeyGen 查询结果为准。历史级联任务需要中间网关当时已经保存或返回官方字段。原生查询返回的官方字段带 `heygen_` 前缀，其原有 `video_url` 仍指向网关。
+
 ## 计费
 
 HeyGen 的视频操作按输出秒数计费，HeyGen Image 1 按图片张数计费。插件上报以下用量：
@@ -150,7 +174,7 @@ curl https://your-gateway.example.com/v1/images/generations \
 - HeyGen Image 1 每个任务生成 1 到 5 张同一人物的 PNG，最大 3840 × 2160，同一任务的图片尺寸相同。每张人物照片和参考图都必须只有一个人，否则任务以 `no_face_detected` 或 `multiple_faces_detected` 失败，并指出需要替换的照片。
 - 在 `POST /v1/images/generations` 和 `/v1/images/edits` 上，返回的 `url` 是 HeyGen 自己的预签名图片链接，会过期。需要图片本身时请设置 `response_format` 为 `b64_json`，或在 `GET /v3/models/images/{generation_id}` 查询任务以获得网关下载地址。`mask`、`quality`、`style`、`background`、`output_format` 和流式输出会被拒绝，HeyGen Image 1 没有这些选项。
 - 图片任务提交时把网关任务 ID 作为 HeyGen 的 `Idempotency-Key` 发送，重复提交会返回第一次的任务，不会再生成（和收费）一次。HeyGen Image 1 任务提交后无法取消。
-- 单个数字人场景最长 30 分钟。不提供 Studio 多场景、电影感数字人、Video Agent、模板、HeyGen Video（`/v3/models/videos`）和 Avatar 6 的模型接口（`/v3/models/avatars`，参考照片或视频加语音）；Avatar 6 通过 `/v3/videos` 提供。
+- 单个数字人场景最长 30 分钟。不提供 Studio 多场景、电影感数字人、模板、HeyGen Video（`/v3/models/videos`）和 Avatar 6 的模型接口（`/v3/models/avatars`，参考照片或视频加语音）；Avatar 6 通过 `/v3/videos` 提供。
 - Avatar 6 只输出 `1080p` 或 `2k`，也只有 Avatar 6 能输出 `2k` 或使用 `service_tier` `fast`。形象的 `supported_api_engines` 里须列有 Avatar 6 引擎。
 - 每个翻译请求只对应一种目标语言，多种语言请分别提交。
 - 不能设置 `seconds`：视频时长由文案或音频决定。

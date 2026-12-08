@@ -10,7 +10,16 @@ const AVATAR_MODELS = ["heygen-avatar-iii", "heygen-avatar-iv", "heygen-avatar-v
 const TRANSLATE_MODEL = "heygen-video-translate";
 const LIPSYNC_MODEL = "heygen-lipsync";
 const IMAGE_MODEL = "heygen-image-1";
-const ALL_MODELS = AVATAR_MODELS.concat([TRANSLATE_MODEL, LIPSYNC_MODEL, IMAGE_MODEL]);
+const AVATAR_CLONE_MODEL = "heygen-avatar-clone";
+const VOICE_CLONE_MODEL = "heygen-voice-clone";
+const AVATAR_CLONE_PATH = "/v3/avatars";
+const VOICE_CLONE_PATH = "/v3/models/audio/voices";
+const CLONE_KINDS = ["avatar_clone", "avatar_consent", "voice_clone"];
+const AGENT_MODEL = "heygen-video-agent";
+const HYPERFRAMES_MODEL = "heygen-hyperframes";
+const ALL_MODELS = AVATAR_MODELS.concat([
+  TRANSLATE_MODEL, LIPSYNC_MODEL, IMAGE_MODEL, AVATAR_CLONE_MODEL, VOICE_CLONE_MODEL, AGENT_MODEL, HYPERFRAMES_MODEL,
+]);
 // Avatar 6 engines carry the model id itself.
 const ENGINES = { "heygen-avatar-iii": "avatar_iii", "heygen-avatar-iv": "avatar_iv", "heygen-avatar-v": "avatar_v", "heygen-avatar-6": "heygen-avatar-6", "heygen-avatar-6-turbo": "heygen-avatar-6-turbo" };
 const ENGINE_TYPES = ["avatar_iii", "avatar_iv", "avatar_v", "heygen-avatar-6", "heygen-avatar-6-turbo"];
@@ -66,10 +75,10 @@ export const meta = {
   "name": "HeyGen",
   "icon": "text:HG",
   "description": {
-    "en": "HeyGen avatar videos on the Avatar III, IV, V and Avatar 6 engines (avatar looks and talking photos driven by a script or audio), video translation, lipsync and HeyGen Image 1 portraits of one person in new scenes",
-    "zh": "HeyGen 数字人视频（Avatar III、IV、V 与 Avatar 6 引擎，形象或照片由文案或音频驱动）、视频翻译、口型同步，以及 HeyGen Image 1 同一人物的新场景照片"
+    "en": "HeyGen avatars, voice cloning, Video Agent, HyperFrames and media generation",
+    "zh": "HeyGen 形象和音色克隆、Video Agent、HyperFrames 与媒体生成"
   },
-  "version": "1.3.0",
+  "version": "1.4.0",
   "author": {
     "name": "ByAiden",
     "url": "https://github.com/ByAiden"
@@ -84,7 +93,11 @@ export const meta = {
     "heygen-avatar-6-turbo",
     "heygen-video-translate",
     "heygen-lipsync",
-    "heygen-image-1"
+    "heygen-image-1",
+    "heygen-avatar-clone",
+    "heygen-voice-clone",
+    "heygen-video-agent",
+    "heygen-hyperframes"
   ],
   "fetchMode": "per_task",
   "upstreams": [
@@ -445,6 +458,95 @@ export const meta = {
           }
         }
       ]
+    },
+    {
+      "models": [
+        "heygen-avatar-clone",
+        "heygen-voice-clone"
+      ],
+      "schema": {
+        "requests": {
+          "type": "number",
+          "unit": "count",
+          "description": {
+            "en": "Clone unit price",
+            "zh": "克隆单价"
+          }
+        }
+      },
+      "examples": [
+        {
+          "label": "Example",
+          "facts": {
+            "requests": 1
+          }
+        }
+      ]
+    },
+    {
+      "models": [
+        "heygen-video-agent"
+      ],
+      "schema": {
+        "seconds": {
+          "type": "number",
+          "unit": "second",
+          "description": {
+            "en": "Video Agent generation unit price",
+            "zh": "Video Agent 成片单价"
+          }
+        }
+      },
+      "examples": [
+        {
+          "label": "Example",
+          "facts": {
+            "seconds": 60
+          }
+        }
+      ]
+    },
+    {
+      "models": [
+        "heygen-hyperframes"
+      ],
+      "schema": {
+        "seconds": {
+          "type": "number",
+          "unit": "second",
+          "description": {
+            "en": "HyperFrames rendering unit price",
+            "zh": "HyperFrames 渲染单价"
+          }
+        },
+        "resolution": {
+          "enum": [
+            "1080p",
+            "4k"
+          ],
+          "description": {
+            "en": "Resolution",
+            "zh": "分辨率"
+          }
+        },
+        "frame_rate": {
+          "enum": ["up_to_30", "up_to_60", "above_60"],
+          "description": {
+            "en": "Frame rate band",
+            "zh": "帧率档位"
+          }
+        }
+      },
+      "examples": [
+        {
+          "label": "Example",
+          "facts": {
+            "seconds": 60,
+            "resolution": "1080p",
+            "frame_rate": "up_to_30"
+          }
+        }
+      ]
     }
   ],
   "routes": [
@@ -503,6 +605,83 @@ export const meta = {
       "type": "query",
       "taskIdParam": "generation_id",
       "render": "imageStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/avatars",
+      "type": "submit",
+      "decode": "createAvatarClone",
+      "render": "avatarCloneCreated"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/avatars/:group_id/consent",
+      "type": "submit",
+      "decode": "createAvatarConsent",
+      "render": "avatarConsentCreated"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/models/audio/voices",
+      "type": "submit",
+      "decode": "createVoiceClone",
+      "render": "voiceCloneCreated"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/video-agents",
+      "type": "submit",
+      "decode": "createAgent",
+      "render": "agentCreated"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/video-agents/:session_id",
+      "type": "submit",
+      "decode": "sendAgentMessage",
+      "render": "agentCreated"
+    },
+    {
+      "method": "POST",
+      "path": "/v3/hyperframes/renders",
+      "type": "submit",
+      "decode": "createHyperframes",
+      "render": "hyperframesCreated"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/avatars/looks/:look_id",
+      "type": "query",
+      "taskIdParam": "look_id",
+      "render": "avatarCloneLookStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/avatars/:group_id",
+      "type": "query",
+      "taskIdParam": "group_id",
+      "render": "avatarCloneGroupStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/models/audio/voices/:voice_id",
+      "type": "query",
+      "taskIdParam": "voice_id",
+      "render": "voiceCloneStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/video-agents/:session_id",
+      "type": "query",
+      "taskIdParam": "session_id",
+      "render": "agentStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/v3/hyperframes/renders/:render_id",
+      "type": "query",
+      "taskIdParam": "render_id",
+      "render": "hyperframesStatus"
     }
   ],
   "protocols": [
@@ -921,6 +1100,10 @@ function modelKind(model) {
   if (model === IMAGE_MODEL) return "image";
   if (model === TRANSLATE_MODEL) return "translation";
   if (model === LIPSYNC_MODEL) return "lipsync";
+  if (model === AVATAR_CLONE_MODEL) return "avatar_clone";
+  if (model === VOICE_CLONE_MODEL) return "voice_clone";
+  if (model === AGENT_MODEL) return "agent";
+  if (model === HYPERFRAMES_MODEL) return "hyperframes";
   return "";
 }
 
@@ -929,6 +1112,9 @@ function actionKind(action) {
   if (action === "video_translation") return "translation";
   if (action === "lipsync") return "lipsync";
   if (action === "image_generation") return "image";
+  if (CLONE_KINDS.includes(action)) return action;
+  if (action === "agent_create" || action === "agent_message") return "agent";
+  if (action === "hyperframes_render") return "hyperframes";
   return "";
 }
 
@@ -942,7 +1128,7 @@ function upstreamModel(identity) {
   throw new Error((names[0] || "model") + " is not a supported HeyGen model; use " + ALL_MODELS.join(", "));
 }
 
-function requestFor(source, model) {
+function requestFor(source, model, action) {
   const kind = modelKind(model);
   if (kind === "video") {
     const request = videoRequest(source);
@@ -951,6 +1137,10 @@ function requestFor(source, model) {
   }
   if (kind === "image") return imageRequest(source);
   if (kind === "translation") return translationRequest(source);
+  if (kind === "avatar_clone") return action === "avatar_consent" ? avatarConsentRequest(source) : avatarCloneRequest(source);
+  if (kind === "voice_clone") return voiceCloneRequest(source);
+  if (kind === "agent") return agentRequest(source, action === "agent_message");
+  if (kind === "hyperframes") return { action: "hyperframes_render", body: hyperframesBody(source) };
   return lipsyncRequest(source);
 }
 
@@ -990,7 +1180,16 @@ function reservedFacts(request, model) {
   }
   if (kind === "image") return { image_count: body.num_images };
   if (kind === "translation") return { seconds: spanSeconds(body), mode: body.mode, audio_only: body.translate_audio_only === true };
+  if (CLONE_KINDS.includes(kind)) return { requests: request.action === "avatar_consent" ? 0 : 1 };
+  if (kind === "agent") return { seconds: UNKNOWN_MEDIA_SECONDS };
+  if (kind === "hyperframes") return { seconds: UNKNOWN_MEDIA_SECONDS, resolution: body.resolution || "1080p", frame_rate: hyperframesFrameRate(body.fps) };
   return { seconds: spanSeconds(body), mode: body.mode };
+}
+
+function hyperframesFrameRate(value) {
+  const fps = HYPERFRAMES_FPS_RATES.includes(value) ? Number(value.split("/")[0]) / 1001 : value;
+  if (typeof fps !== "number" || !Number.isFinite(fps) || fps <= 30) return "up_to_30";
+  return fps <= 60 ? "up_to_60" : "above_60";
 }
 
 function submitIntent(model, request) {
@@ -1042,7 +1241,10 @@ function headers(ctx, json) {
   return out;
 }
 
-const PATHS = { video: "/v3/videos", translation: "/v3/video-translations", lipsync: "/v3/lipsyncs", image: "/v3/models/images" };
+const PATHS = {
+  video: "/v3/videos", translation: "/v3/video-translations", lipsync: "/v3/lipsyncs",
+  image: "/v3/models/images", agent: "/v3/video-agents", hyperframes: "/v3/hyperframes/renders",
+};
 
 function taskKind(ctx) {
   const kind = actionKind(ctx.action);
@@ -1055,11 +1257,19 @@ function taskKind(ctx) {
 }
 
 function statusURL(ctx, kind, id) {
+  if (kind === "agent") id = agentSessionId(id);
+  if (kind === "video") id = cloneUpstreamID(id, "video");
   return apiRoot(ctx) + PATHS[kind] + "/" + encodeURIComponent(id);
 }
 
 // The deliverables of a finished job, each with its HeyGen URL.
-function artifactEntries(kind, data) {
+function artifactEntries(kind, data, state) {
+  if (CLONE_KINDS.includes(kind)) return cloneArtifactEntries(kind, data);
+  if (kind === "hyperframes") return hyperframesArtifactEntries(data);
+  if (kind === "agent") {
+    const object = unwrap(data);
+    return artifactEntries("video", state && state.video ? state.video : object);
+  }
   const object = unwrap(data);
   if (object.status !== "completed") return [];
   // HeyGen Image 1 lists its PNGs in output order. Through a gateway without
@@ -1108,9 +1318,31 @@ function failureReason(data) {
   return message || code || "HeyGen job failed";
 }
 
-// HeyGen's job object without account details (folder, delivery targets,
-// callback ids, the HeyGen app page). Output URLs become the gateway's
-// download addresses, which outlast HeyGen's presigned links.
+// The native response retains the gateway artifact links and carries the
+// official video details in separate fields.
+function heygenVideoDetails(object, taskId) {
+  const official = {};
+  const pageURL = trimmed(object.heygen_video_page_url || object.video_page_url);
+  if (/^https:\/\/app\.heygen\.com\//i.test(pageURL)) official.heygen_video_page_url = pageURL;
+
+  const explicitId = trimmed(object.heygen_video_id || object.video_id);
+  const polledId = trimmed(object.id);
+  const isProviderId = (id) => Boolean(id && id !== taskId && !/^(task_|resp_)/i.test(id));
+  const directPoll = isProviderId(polledId);
+  // Old tasks may have a rewritten id. The HeyGen dashboard's /videos/{id}
+  // path preserves the video ID. Share pages have their own identifiers.
+  const dashboard = /^https:\/\/app\.heygen\.com\/videos\/([A-Za-z0-9_-]+)\/?(?:[?#].*)?$/i.exec(pageURL);
+  if (isProviderId(explicitId)) official.heygen_video_id = explicitId;
+  else if (directPoll) official.heygen_video_id = polledId;
+  else if (dashboard && isProviderId(dashboard[1])) official.heygen_video_id = dashboard[1];
+
+  const rawVideoURL = trimmed(object.video_url);
+  const legacyCDN = /^https:\/\/(?:[a-z0-9-]+\.)+heygen\.ai\//i.test(rawVideoURL);
+  const videoURL = trimmed(object.heygen_video_url) || (directPoll || legacyCDN ? rawVideoURL : "");
+  if (/^https:\/\//i.test(videoURL)) official.heygen_video_url = videoURL;
+  return official;
+}
+
 function publicJob(kind, data, taskId, artifacts) {
   const object = unwrap(data);
   const keep =
@@ -1120,6 +1352,7 @@ function publicJob(kind, data, taskId, artifacts) {
         ? ["title", "status", "duration", "created_at", "failure_code", "failure_message"]
         : ["title", "status", "created_at", "completed_at", "duration", "failure_code", "failure_message"];
   const out = { id: taskId };
+  if (kind === "video") Object.assign(out, heygenVideoDetails(object, taskId));
   for (const key of keep) {
     if (object[key] !== undefined) out[key] = object[key];
   }
@@ -1173,7 +1406,602 @@ function statusPresenter(kind) {
   };
 }
 
+function cloneMedia(value, name, prefix, maxBytes) {
+  const source = typeof value === "string" ? { type: "url", url: value } : value;
+  if (!plainObject(source)) throw new Error(name + " is required");
+  const asset = assetInput(source, name, { base64: true, prefix: prefix });
+  if (asset.type === "url" && !/^https:\/\/[^/\s?#]+(?:[/?#][^\s]*)?$/i.test(asset.url)) {
+    throw new Error(name + ".url must be a public HTTPS URL");
+  }
+  if (maxBytes && asset.type === "base64" && typeof asset.data === "string") {
+    const bytes = Math.floor(asset.data.replace(/\s|=/g, "").length * 3 / 4);
+    if (bytes > maxBytes) throw new Error(name + ".data is limited to " + maxBytes + " bytes after decoding");
+  }
+  return asset;
+}
+
+function avatarCloneRequest(source) {
+  rejectUnknown(source, ["model", "type", "name", "file"]);
+  const type = enumValue(source.type, "type", ["photo", "digital_twin"]);
+  return {
+    action: "avatar_clone",
+    body: {
+      type: type,
+      name: requiredString(source.name, "name"),
+      file: type === "photo" ? cloneMedia(source.file, "file", "image/") : cloneMedia(source.file, "file", "video/", 16000000),
+    },
+  };
+}
+
+function avatarConsentRequest(source) {
+  rejectUnknown(source, ["model", "avatar_task_id", "reroute_url"]);
+  const body = { avatar_task_id: requiredString(source.avatar_task_id, "avatar_task_id") };
+  const reroute = optionalString(source.reroute_url, "reroute_url", MAX_TEXT_FIELD);
+  if (reroute) {
+    if (!/^https:\/\/[^/\s?#]+(?:[/?#][^\s]*)?$/i.test(reroute)) throw new Error("reroute_url must be an HTTPS URL");
+    body.reroute_url = reroute;
+  }
+  return { action: "avatar_consent", body: body };
+}
+
+function voiceCloneRequest(source) {
+  const mode = enumValue(source.mode, "mode", ["instant", "professional"]);
+  const allowed = ["model", "mode", "name", "language", "audio"];
+  if (mode === "instant") allowed.push("remove_background_noise", "gender", "age", "similarity", "image");
+  rejectUnknown(source, allowed);
+  const body = { mode: mode };
+  const name = optionalString(source.name, "name", mode === "instant" ? 64 : 256);
+  if (name) body.name = name;
+  else if (mode === "instant") throw new Error("name is required");
+  const language = optionalString(source.language, "language", 32);
+  if (language) body.language = language;
+  const maxRecordings = mode === "instant" ? 1 : 10;
+  if (!Array.isArray(source.audio) || !source.audio.length || source.audio.length > maxRecordings) {
+    throw new Error(mode === "instant" ? "audio must contain exactly one recording" : "audio must contain 1 to 10 recordings");
+  }
+  body.audio = source.audio.map((recording, index) => {
+    const field = "audio[" + index + "]";
+    const asset = cloneMedia(recording, field, "audio/", mode === "instant" ? 16000000 : undefined);
+    if (mode === "instant" && asset.type === "base64" && !["audio/mpeg", "audio/wav"].includes(asset.media_type)) {
+      throw new Error(field + ".media_type must be audio/mpeg or audio/wav for an instant voice");
+    }
+    return asset;
+  });
+  if (mode === "instant") {
+    if (present(source.image)) {
+      if (present(source.gender) || present(source.age)) throw new Error("image cannot be combined with gender or age");
+      const image = cloneMedia(source.image, "image", "image/");
+      if (image.type === "base64" && !["image/jpeg", "image/png", "image/webp"].includes(image.media_type)) {
+        throw new Error("image.media_type must be image/jpeg, image/png or image/webp");
+      }
+      body.image = image;
+    }
+    if (present(source.gender)) body.gender = enumValue(source.gender, "gender", ["male", "female"]);
+    if (present(source.age)) body.age = enumValue(source.age, "age", ["young", "old"]);
+    if (present(source.similarity)) body.similarity = enumValue(source.similarity, "similarity", ["medium", "high", "extra_high", "max"]);
+    const removeNoise = optionalBoolean(source.remove_background_noise, "remove_background_noise");
+    if (removeNoise !== undefined) body.remove_background_noise = removeNoise;
+  }
+  return { action: "voice_clone", body: body };
+}
+
+function avatarLook(value) {
+  const data = unwrap(value);
+  return plainObject(data.avatar_item) || (data.avatar_type && data.id ? data : null);
+}
+
+function avatarGroup(value) {
+  const data = unwrap(value);
+  return plainObject(data.avatar_group) || (data.id && (present(data.looks_count) || Object.prototype.hasOwnProperty.call(data, "consent_status")) ? data : null);
+}
+
+function cloneSubmitTarget(ctx, kind, source) {
+  if (kind === "avatar_clone") return { path: AVATAR_CLONE_PATH, body: avatarCloneRequest(source).body };
+  if (kind === "voice_clone") return { path: VOICE_CLONE_PATH, body: voiceCloneRequest(source).body };
+
+  const input = avatarConsentRequest(source).body;
+  const origin = Array.isArray(ctx.originTasks) && ctx.originTasks.find((task) => task.taskId === input.avatar_task_id);
+  const look = origin && origin.action === "avatar_clone" && avatarLook(origin.data);
+  if (!look || look.avatar_type !== "digital_twin") throw new Error("an owned digital twin creation task is required for consent");
+  if (origin.status !== "SUCCESS") throw new Error("a completed digital twin creation task is required for consent");
+  const group = avatarGroup(origin.data);
+  const groupID = viaGateway(ctx)
+    ? cloneUpstreamID(origin.upstreamTaskId, "look")
+    : trimmed(look.group_id || (group && group.id));
+  if (!groupID) throw new Error("HeyGen has not returned a group for this digital twin");
+  const body = input.reroute_url ? { reroute_url: input.reroute_url } : {};
+  return { path: AVATAR_CLONE_PATH + "/" + encodeURIComponent(groupID) + "/consent", body: body };
+}
+
+// Tag the internal polling ID so the host does not rewrite the reusable
+// look or group ID in the public task data.
+function cloneUpstreamID(taskId, prefix) {
+  const id = trimmed(taskId);
+  return id.startsWith(prefix + ":") ? id.slice(prefix.length + 1) : id;
+}
+
+function parseCloneSubmit(ctx, kind, value) {
+  const data = unwrap(value);
+  let id;
+  let prefix;
+  if (kind === "avatar_clone") {
+    const look = avatarLook(data);
+    id = viaGateway(ctx) ? data.task_id : look && look.id;
+    prefix = "look";
+  } else if (kind === "avatar_consent") {
+    const group = avatarGroup(data);
+    id = viaGateway(ctx) ? data.task_id : group && group.id;
+    prefix = "group";
+  } else {
+    id = viaGateway(ctx) ? data.task_id : data.voice_id;
+    prefix = "voice";
+  }
+  if (!trimmed(id)) throw new Error("HeyGen did not return a resource ID for " + kind);
+  return { taskId: prefix + ":" + id, taskData: data };
+}
+
+function buildCloneQuery(ctx, kind) {
+  const id = ctx.taskId || ctx.upstreamTaskId;
+  let path;
+  if (kind === "avatar_clone") path = AVATAR_CLONE_PATH + "/looks/" + encodeURIComponent(cloneUpstreamID(id, "look"));
+  else if (kind === "avatar_consent") path = AVATAR_CLONE_PATH + "/" + encodeURIComponent(cloneUpstreamID(id, "group"));
+  else path = VOICE_CLONE_PATH + "/" + encodeURIComponent(cloneUpstreamID(id, "voice"));
+  return { url: apiRoot(ctx) + path, method: "GET", headers: headers(ctx, false) };
+}
+
+function cloneFailure(data) {
+  const object = plainObject(data) || {};
+  const error = plainObject(object.error);
+  return (error && trimmed(error.message || error.code)) || trimmed(object.failure_reason || object.failure_message || object.failure_code);
+}
+
+function parseClonePoll(ctx, kind, value) {
+  const data = unwrap(value);
+  const item = kind === "avatar_clone" ? avatarLook(data) : kind === "avatar_consent" ? avatarGroup(data) : data;
+  if (!item) return { status: "UNKNOWN", reason: "HeyGen returned no resource" };
+  const status = trimmed(item.status).toLowerCase();
+  if (status === "failed") return { status: "FAILURE", reason: cloneFailure(item) || "HeyGen " + kind + " failed" };
+  if (kind === "avatar_consent") {
+    const consent = trimmed(item.consent_status).toLowerCase();
+    if (consent === "accepted") return { status: "SUCCESS", progress: "100%" };
+    if (consent === "rejected" || consent === "declined" || consent === "failed") {
+      return { status: "FAILURE", reason: cloneFailure(item) || "HeyGen did not accept avatar consent" };
+    }
+    return { status: "IN_PROGRESS" };
+  }
+  if ((kind === "voice_clone" && status === "active") || (kind === "avatar_clone" && status === "completed")) {
+    return { status: "SUCCESS", progress: "100%" };
+  }
+  if (kind === "avatar_clone" && item.avatar_type === "digital_twin" && status === "pending_consent") return { status: "SUCCESS", progress: "100%" };
+  if (["processing", "pending", "queued"].includes(status)) return { status: status === "queued" ? "QUEUED" : "IN_PROGRESS" };
+  return { status: "UNKNOWN", reason: "unrecognized status: " + status };
+}
+
+function cloneArtifactEntries(kind, value) {
+  const data = unwrap(value);
+  if (kind === "voice_clone") {
+    const url = trimmed(data.preview_audio_url);
+    return trimmed(data.status).toLowerCase() === "active" && url ? [{ key: "voice-preview", type: "audio", url: url, mimeType: "audio/wav" }] : [];
+  }
+  if (kind !== "avatar_clone") return [];
+  const look = avatarLook(data);
+  if (!look || look.status !== "completed") return [];
+  const entries = [];
+  if (trimmed(look.preview_image_url)) entries.push({ key: "avatar-preview", type: "image", url: look.preview_image_url, mimeType: mimeType("thumbnail", look.preview_image_url) });
+  if (trimmed(look.preview_video_url)) entries.push({ key: "avatar-video-preview", type: "video", url: look.preview_video_url, mimeType: mimeType("video", look.preview_video_url) });
+  return entries;
+}
+
+function cloneFields(source, fields) {
+  const output = {};
+  for (const key of fields) if (present(source[key])) output[key] = source[key];
+  return output;
+}
+
+function renderAvatarLook(ctx, value) {
+  const fields = ["id", "name", "avatar_type", "group_id", "gender", "tags", "default_voice_id", "supported_api_engines", "image_width", "image_height", "preferred_orientation", "status", "error"];
+  const out = cloneFields(value, fields);
+  const artifacts = ctx.artifacts || {};
+  if (artifacts["avatar-preview"] && artifacts["avatar-preview"].url) out.preview_image_url = artifacts["avatar-preview"].url;
+  if (artifacts["avatar-video-preview"] && artifacts["avatar-video-preview"].url) out.preview_video_url = artifacts["avatar-video-preview"].url;
+  return out;
+}
+
+function renderAvatarGroup(value) {
+  return cloneFields(value, ["id", "name", "gender", "created_at", "looks_count", "default_voice_id", "consent_status", "status", "error"]);
+}
+
+function renderCloneFailure(task, destination) {
+  if (task.status === "FAILURE") {
+    destination.status = "failed";
+    if (!destination.error) destination.error = { message: task.fail_reason || "HeyGen task failed" };
+  }
+}
+
+const cloneNative = {
+  createAvatarClone: function (ctx) {
+    const source = jsonBody(ctx);
+    return submitIntent(bodyModel(source, AVATAR_CLONE_MODEL, "avatar_clone"), avatarCloneRequest(source));
+  },
+  avatarCloneCreated: function (ctx, task) {
+    const look = avatarLook(task.data);
+    const group = avatarGroup(task.data);
+    const out = { task_id: task.task_id };
+    if (look) out.avatar_item = renderAvatarLook(ctx, look);
+    if (group) out.avatar_group = renderAvatarGroup(group);
+    return { data: out };
+  },
+  avatarCloneLookStatus: function (ctx, task) {
+    const look = avatarLook(task.data);
+    if (!look) throw new Error("task is not an avatar look");
+    const out = renderAvatarLook(ctx, look);
+    out.task_id = task.task_id;
+    renderCloneFailure(task, out);
+    return { data: out };
+  },
+  avatarCloneGroupStatus: function (ctx, task) {
+    const group = avatarGroup(task.data);
+    if (!group) throw new Error("task is not an avatar group");
+    const out = renderAvatarGroup(group);
+    out.task_id = task.task_id;
+    renderCloneFailure(task, out);
+    return { data: out };
+  },
+  createAvatarConsent: function (ctx) {
+    const source = !ctx.body || ctx.body.kind === "none" ? {} : jsonBody(ctx);
+    rejectUnknown(source, ["model", "reroute_url"]);
+    const taskId = requiredString(ctx.params && ctx.params.group_id, "group_id");
+    const model = bodyModel(source, AVATAR_CLONE_MODEL, "avatar_clone");
+    const intent = submitIntent(model, avatarConsentRequest({ avatar_task_id: taskId, reroute_url: source.reroute_url }));
+    intent.originTaskIds = [taskId];
+    return intent;
+  },
+  avatarConsentCreated: function (ctx, task) {
+    const data = unwrap(task.data);
+    const group = avatarGroup(data);
+    const out = { task_id: task.task_id };
+    if (group) out.avatar_group = renderAvatarGroup(group);
+    if (trimmed(data.url)) out.url = data.url;
+    return { data: out };
+  },
+  createVoiceClone: function (ctx) {
+    const source = jsonBody(ctx);
+    return submitIntent(bodyModel(source, VOICE_CLONE_MODEL, "voice_clone"), voiceCloneRequest(source));
+  },
+  voiceCloneCreated: function (ctx, task) {
+    const data = unwrap(task.data);
+    return { data: { task_id: task.task_id, voice_id: data.voice_id, status: trimmed(data.status) || "PENDING" } };
+  },
+  voiceCloneStatus: function (ctx, task) {
+    const data = unwrap(task.data);
+    if (!trimmed(data.voice_id)) throw new Error("task is not a cloned voice");
+    const out = cloneFields(data, ["voice_id", "mode", "name", "language", "gender", "status", "created_at", "failure_reason", "tags", "locale"]);
+    const preview = ctx.artifacts && ctx.artifacts["voice-preview"];
+    if (preview && preview.url) out.preview_audio_url = preview.url;
+    out.task_id = task.task_id;
+    if (task.status === "FAILURE") {
+      out.status = "FAILED";
+      if (!out.failure_reason) out.failure_reason = task.fail_reason || "HeyGen voice clone failed";
+    }
+    return { data: out };
+  },
+};
+
+const HYPERFRAMES_FPS_RATES = ["24000/1001", "30000/1001", "60000/1001"];
+const HYPERFRAMES_FIELDS = [
+  "model", "project", "fps", "quality", "format", "crf", "max_bitrate", "buffer_size",
+  "resolution", "aspect_ratio", "composition", "variables", "strict_variables", "title", "reverse_session_id",
+];
+
+function hyperframesProject(value) {
+  const project = plainObject(value);
+  if (!project) throw new Error("project must be a ZIP source object");
+  if (project.type === "asset_id" || present(project.asset_id)) {
+    throw new Error("project.asset_id is not supported; pass a URL or inline ZIP");
+  }
+  const type = enumValue(project.type, "project.type", ["url", "base64"]);
+  if (type === "url") return assetInput(project, "project", { base64: false });
+
+  rejectUnknown(project, ["type", "media_type", "data"], "project");
+  const mediaType = optionalString(project.media_type, "project.media_type", 100).toLowerCase();
+  if (mediaType !== "application/zip") throw new Error("project.media_type must be application/zip");
+  const data = optionalString(project.data, "project.data", 0);
+  if (!data || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length % 4 === 1 ||
+      (data.endsWith("=") && data.length % 4 !== 0)) {
+    throw new Error("project.data must be base64-encoded ZIP data");
+  }
+  return { type: "base64", media_type: mediaType, data: data };
+}
+
+function hyperframesBody(source) {
+  rejectFields(source, ["callback_url", "callback_id"], "query the render instead");
+  rejectUnknown(source, HYPERFRAMES_FIELDS);
+  const body = { project: hyperframesProject(source.project) };
+  if (present(source.fps)) {
+    if (typeof source.fps === "number") body.fps = wholeNumber(source.fps, "fps", 1, 240);
+    else {
+      if (!HYPERFRAMES_FPS_RATES.includes(source.fps)) {
+        throw new Error("fps must be an integer from 1 to 240 or one of " + HYPERFRAMES_FPS_RATES.join(", "));
+      }
+      body.fps = source.fps;
+    }
+  }
+  if (present(source.quality)) body.quality = enumValue(source.quality, "quality", ["draft", "standard", "high"]);
+  if (present(source.format)) body.format = enumValue(source.format, "format", ["mp4", "webm", "mov"]);
+  const format = body.format || "mp4";
+  if (present(source.crf)) body.crf = wholeNumber(source.crf, "crf", 0, format === "mp4" ? 51 : 63);
+  for (const field of ["max_bitrate", "buffer_size"]) {
+    if (!present(source[field])) continue;
+    if (format !== "mp4") throw new Error(field + " is only supported for mp4");
+    const value = optionalString(source[field], field, 0);
+    if (!/^\d+(\.\d+)?[kKmMgG]?$/.test(value)) throw new Error(field + " must be a bitrate such as 40M");
+    body[field] = value;
+  }
+  if (body.buffer_size && !body.max_bitrate) throw new Error("buffer_size requires max_bitrate");
+  if (present(source.resolution)) body.resolution = enumValue(source.resolution, "resolution", ["1080p", "4k"]);
+  if (present(source.aspect_ratio)) body.aspect_ratio = enumValue(source.aspect_ratio, "aspect_ratio", ["16:9", "9:16", "1:1", "4:5"]);
+  if (body.resolution === "4k" && body.aspect_ratio === "4:5") throw new Error("aspect_ratio 4:5 is only supported at 1080p");
+
+  if (present(source.composition)) {
+    const path = optionalString(source.composition, "composition", 512);
+    if (!path || /^[\\/]/.test(path) || /[\\:\0]/.test(path) || path.split("/").includes("..")) {
+      throw new Error("composition must be a path relative to the project root");
+    }
+    body.composition = path;
+  }
+  if (present(source.variables)) {
+    const variables = plainObject(source.variables);
+    if (!variables) throw new Error("variables must be an object");
+    body.variables = variables;
+  }
+  if (present(source.strict_variables)) body.strict_variables = optionalBoolean(source.strict_variables, "strict_variables");
+  if (present(source.title)) body.title = optionalString(source.title, "title", 500);
+  if (present(source.reverse_session_id)) {
+    const id = optionalString(source.reverse_session_id, "reverse_session_id", 40);
+    if (!/^rvs_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) {
+      throw new Error("reverse_session_id must be an rvs_ session ID");
+    }
+    body.reverse_session_id = id;
+  }
+  return body;
+}
+
+function decodeHyperframes(ctx) {
+  const source = jsonBody(ctx);
+  const model = bodyModel(source, HYPERFRAMES_MODEL, "hyperframes");
+  return submitIntent(model, { action: "hyperframes_render", body: hyperframesBody(source) });
+}
+
+const HYPERFRAMES_VIDEO_MIME_TYPES = { mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime" };
+
+function hyperframesArtifactEntries(data) {
+  const object = unwrap(data);
+  if (object.status !== "completed") return [];
+  const entries = [];
+  const videoURL = trimmed(object.video_url);
+  if (videoURL) {
+    const format = trimmed(object.format);
+    const videoMime = HYPERFRAMES_VIDEO_MIME_TYPES[format];
+    entries.push({ key: "video", type: "video", url: videoURL, mimeType: typeof videoMime === "string" ? videoMime : mimeType("video", videoURL) });
+  }
+  const thumbnailURL = trimmed(object.thumbnail_url);
+  if (thumbnailURL) {
+    entries.push({ key: "thumbnail", type: "image", url: thumbnailURL, mimeType: mimeType("thumbnail", thumbnailURL) });
+  }
+  return entries;
+}
+
+function hyperframesTaskResult(ctx, data) {
+  const object = unwrap(data);
+  const status = trimmed(object.status);
+  if (status === "queued") return { status: "QUEUED" };
+  if (status === "rendering") return { status: "IN_PROGRESS" };
+  if (status === "completed") {
+    if (trimmed(object.video_url)) return { status: "SUCCESS", progress: "100%" };
+    return { status: "FAILURE", reason: "HeyGen returned no output" };
+  }
+  if (status === "failed") return { status: "FAILURE", reason: failureReason(object) };
+  return { status: "UNKNOWN", reason: "unrecognized status: " + status };
+}
+
+function publicHyperframesJob(data, taskId, artifacts) {
+  const object = unwrap(data);
+  const out = { render_id: taskId };
+  for (const key of [
+    "status", "title", "duration", "fps", "fps_exact", "quality", "format",
+    "resolution", "aspect_ratio", "composition", "reference_background",
+    "created_at", "completed_at", "failure_code", "failure_message", "failure_detail",
+  ]) {
+    if (object[key] !== undefined) out[key] = object[key];
+  }
+  for (const key of ["video", "thumbnail"]) {
+    const artifact = artifacts && artifacts[key];
+    if (artifact && trimmed(artifact.url)) out[key + "_url"] = trimmed(artifact.url);
+  }
+  return { data: out };
+}
+
+function agentRequest(source, followup) {
+  const fields = ["model", "avatar_id", "voice_id", "brand_kit_id", "files"];
+  fields.push(...(followup
+    ? ["message", "parent_task_id"]
+    : ["prompt", "mode", "style_id", "brand_glossary_id", "orientation", "visibility", "incognito_mode"]));
+  rejectUnknown(source, fields);
+  const field = followup ? "message" : "prompt";
+  const text = optionalString(source[field], field, 10000);
+  if (!text) throw new Error(field + " is required");
+  const body = { [field]: text };
+  for (const key of ["avatar_id", "voice_id", "brand_kit_id", "style_id", "brand_glossary_id"]) {
+    if (present(source[key])) body[key] = requiredString(source[key], key);
+  }
+  if (present(source.files)) {
+    if (!Array.isArray(source.files) || source.files.length > 20) throw new Error("files must contain at most 20 media inputs");
+    body.files = source.files.map((asset, index) => cloneMedia(asset, "files[" + index + "]"));
+  }
+  if (followup) body.parent_task_id = requiredString(source.parent_task_id, "session_id");
+  else {
+    body.mode = present(source.mode) ? enumValue(source.mode, "mode", ["generate", "chat"]) : "generate";
+    if (present(source.orientation)) body.orientation = enumValue(source.orientation, "orientation", ["landscape", "portrait"]);
+    if (present(source.visibility)) enumValue(source.visibility, "visibility", ["private"]);
+    body.visibility = "private";
+    if (present(source.incognito_mode)) body.incognito_mode = optionalBoolean(source.incognito_mode, "incognito_mode");
+  }
+  return { action: followup ? "agent_message" : "agent_create", body: body };
+}
+
+function agentOrigin(ctx, taskId) {
+  const origin = Array.isArray(ctx.originTasks) && ctx.originTasks.find((task) => task.taskId === taskId);
+  const prefix = "agent-chat:";
+  if (!origin || origin.status !== "SUCCESS" || !["agent_create", "agent_message"].includes(origin.action) ||
+      !trimmed(origin.upstreamTaskId).startsWith(prefix)) {
+    throw new Error("an owned chat turn that has finished or is waiting for input is required");
+  }
+  return origin;
+}
+
+function agentSubmitTarget(ctx, request) {
+  if (request.action !== "agent_message") return { path: PATHS.agent, body: request.body };
+  const body = Object.assign({}, request.body);
+  const origin = agentOrigin(ctx, body.parent_task_id);
+  const id = cloneUpstreamID(origin.upstreamTaskId, "agent-chat");
+  delete body.parent_task_id;
+  return { path: PATHS.agent + "/" + encodeURIComponent(id), body: body };
+}
+
+function agentMessageCursor(data) {
+  const latest = Array.isArray(data.messages) && data.messages.find((message) => message && message.role === "model");
+  return latest ? JSON.stringify([latest.role, latest.created_at, latest.type, latest.content]) : "";
+}
+
+function parseAgentSubmit(ctx, action, data) {
+  const id = trimmed(data.session_id);
+  if (!id) throw new Error("HeyGen did not return a session ID");
+  const request = ctx.requestBody || {};
+  const followup = action === "agent_message";
+  const chat = followup || request.mode === "chat";
+  const state = { chat: chat };
+  if (followup && !viaGateway(ctx)) {
+    const previous = unwrap(agentOrigin(ctx, request.parent_task_id).data);
+    state.previousVideoId = trimmed(previous.video_id);
+    state.previousMessage = agentMessageCursor(previous);
+    state.draftId = trimmed(data.video_id);
+  }
+  return { taskId: (chat ? "agent-chat:" : "agent:") + id, taskData: data, state: state };
+}
+
+function agentSessionId(taskId) {
+  return cloneUpstreamID(cloneUpstreamID(taskId, "agent-chat"), "agent");
+}
+
+function readAgentVideo(ctx, videoId) {
+  const response = utils.fetch({ url: statusURL(ctx, "video", videoId), headers: headers(ctx, false) });
+  if (response.status !== 200) throw new Error("HeyGen video query failed (" + response.status + ")");
+  return unwrap(response.body);
+}
+
+function agentTaskResult(ctx, data) {
+  const status = trimmed(data.status);
+  const state = plainObject(ctx.state) || {};
+  const sessionVideoId = trimmed(data.video_id);
+  const videoId = sessionVideoId && sessionVideoId !== state.previousVideoId ? sessionVideoId : trimmed(state.draftId) || sessionVideoId;
+  if (status === "failed") return { status: "FAILURE", reason: cloneFailure(data) || "HeyGen Video Agent failed" };
+  if (["thinking", "generating"].includes(status)) {
+    const progress = typeof data.progress === "number" && data.progress >= 0 && data.progress < 100 ? data.progress + "%" : "0%";
+    return { status: "IN_PROGRESS", progress: progress, state: Object.assign({}, state, { observedRunning: true }) };
+  }
+  if (!["waiting_for_input", "reviewing", "completed"].includes(status)) {
+    return { status: "UNKNOWN", reason: "unrecognized Video Agent status: " + status };
+  }
+  if (state.previousMessage !== undefined && agentMessageCursor(data) === state.previousMessage &&
+      (!videoId || videoId === state.previousVideoId) && !state.observedRunning) {
+    return { status: "IN_PROGRESS" };
+  }
+  if (status !== "completed") {
+    return state.chat ? { status: "SUCCESS", progress: "100%" } : { status: "FAILURE", reason: "HeyGen Video Agent paused for input. Use chat mode to continue." };
+  }
+  if (viaGateway(ctx)) {
+    if (trimmed(data.video_url)) return { status: "SUCCESS", progress: "100%" };
+    if (data.turn_complete === true && state.chat) {
+      return { status: "SUCCESS", progress: "100%" };
+    }
+    return { status: "IN_PROGRESS" };
+  }
+  if ((!videoId || videoId === state.previousVideoId) && state.chat) return { status: "SUCCESS", progress: "100%" };
+  if (!videoId) return { status: "FAILURE", reason: "HeyGen Video Agent returned no video ID" };
+
+  const video = readAgentVideo(ctx, videoId);
+  const videoStatus = trimmed(video.status);
+  if (["failed", "cancelled", "canceled"].includes(videoStatus)) return { status: "FAILURE", reason: failureReason(video) };
+  if (["waiting", "pending", "queued", "processing", "running", "in_progress"].includes(videoStatus)) return { status: "IN_PROGRESS" };
+  if (videoStatus !== "completed") return { status: "UNKNOWN", reason: "unrecognized Video Agent video status: " + videoStatus };
+  if (!trimmed(video.video_url)) return { status: "FAILURE", reason: "HeyGen returned no output" };
+  const saved = cloneFields(video, ["status", "duration", "video_url", "thumbnail_url", "subtitle_url", "captioned_video_url"]);
+  return { status: "SUCCESS", progress: "100%", state: Object.assign({}, state, { videoId: videoId, video: saved }) };
+}
+
+function publicAgentTask(ctx, task) {
+  const object = unwrap(task.data);
+  if (!trimmed(object.session_id)) throw new Error("task is not a Video Agent turn");
+  const out = cloneFields(object, ["status", "title", "created_at", "progress", "error"]);
+  out.session_id = task.task_id;
+  out.turn_complete = task.status === "SUCCESS";
+  if (task.status === "SUCCESS" && !out.status) out.status = "completed";
+  if (task.status === "FAILURE") {
+    out.status = "failed";
+    if (!out.error) out.error = { message: task.fail_reason || "HeyGen Video Agent failed" };
+  }
+  if (!out.status) out.status = "thinking";
+  if (Array.isArray(object.messages)) {
+    out.messages = object.messages.slice(0, 40).map((message) =>
+      cloneFields(plainObject(message) || {}, ["role", "content", "type", "created_at", "resource_ids"]));
+  }
+  const artifacts = ctx.artifacts || {};
+  for (const key of ["video", "thumbnail", "subtitles", "captioned-video"]) {
+    if (artifacts[key] && artifacts[key].url) {
+      const field = { subtitles: "subtitle_url", "captioned-video": "captioned_video_url" }[key] || key + "_url";
+      out[field] = artifacts[key].url;
+    }
+  }
+  if (artifacts.video && artifacts.video.url) out.video_id = task.task_id;
+  const providerVideoId = trimmed(object.heygen_video_id || object.video_id);
+  if (providerVideoId && !/^task_/i.test(providerVideoId)) out.heygen_video_id = providerVideoId;
+  if (artifacts.video && Number(object.duration) > 0) out.duration = Number(object.duration);
+  return { data: out };
+}
+
 export const native = {
+  ...cloneNative,
+  createAgent: function (ctx) {
+    const source = jsonBody(ctx);
+    return submitIntent(bodyModel(source, AGENT_MODEL, "agent"), agentRequest(source, false));
+  },
+  sendAgentMessage: function (ctx) {
+    const source = jsonBody(ctx);
+    rejectFields(source, ["parent_task_id"], "use the session_id path parameter");
+    const originId = requiredString(ctx.params && ctx.params.session_id, "session_id");
+    const request = agentRequest(Object.assign({}, source, { parent_task_id: originId }), true);
+    const intent = submitIntent(bodyModel(source, AGENT_MODEL, "agent"), request);
+    intent.originTaskIds = [originId];
+    return intent;
+  },
+  agentCreated: publicAgentTask,
+  agentStatus: publicAgentTask,
+  createHyperframes: decodeHyperframes,
+  hyperframesCreated: function (ctx, task) {
+    const object = unwrap(task.data);
+    return { data: { render_id: task.task_id, status: object.status || "queued", format: object.format || "mp4" } };
+  },
+  hyperframesStatus: function (ctx, task) {
+    const object = unwrap(task.data);
+    if (!trimmed(object.render_id)) throw new Error("task is not a HyperFrames render");
+    const reply = publicHyperframesJob(task.data, task.task_id, ctx.artifacts);
+    if (!reply.data.status) reply.data.status = "queued";
+    if (task.status === "FAILURE") {
+      reply.data.status = "failed";
+      if (!reply.data.failure_message) reply.data.failure_message = task.fail_reason || "HeyGen render failed";
+    }
+    return reply;
+  },
   // HeyGen's own POST /v3/videos body. The engine picks the model when the
   // body names none (an Avatar 6 engine type is its model id); without either
   // it is Avatar IV, HeyGen's default.
@@ -1195,7 +2023,7 @@ export const native = {
     const data = { video_id: task.task_id, status: trimmed(object.status) || "pending" };
     if (object.output_format) data.output_format = object.output_format;
     if (object.resolution) data.resolution = object.resolution;
-    return { data: data };
+    return { data: Object.assign(data, heygenVideoDetails(object, task.task_id)) };
   },
   videoStatus: statusPresenter("video"),
   createTranslation: function (ctx) {
@@ -1236,8 +2064,12 @@ function stripModel(body) {
 
 export function buildSubmitRequest(ctx) {
   const model = upstreamModel(ctx);
-  const request = requestFor(stripModel(ctx.requestBody || {}), model);
-  const body = request.body;
+  const request = requestFor(stripModel(ctx.requestBody || {}), model, ctx.action);
+  const kind = actionKind(request.action) || modelKind(model);
+  const target = CLONE_KINDS.includes(kind) ? cloneSubmitTarget(ctx, kind, request.body)
+    : kind === "agent" ? agentSubmitTarget(ctx, request)
+      : { path: PATHS[kind], body: request.body };
+  const body = target.body;
   // Avatar 6 has to be named on image requests too, and its resolution is
   // sent even when it is the default, so what renders is what was reserved.
   if (modelKind(model) === "video" && (body.type === "avatar" || isAvatar6(model))) body.engine = Object.assign({}, body.engine, { type: ENGINES[model] });
@@ -1246,16 +2078,16 @@ export function buildSubmitRequest(ctx) {
   // the model, and its price, from the body.
   if (modelKind(model) === "image" || viaGateway(ctx)) body.model = model;
   const out = {
-    url: apiRoot(ctx) + PATHS[modelKind(model)],
+    url: apiRoot(ctx) + target.path,
     method: "POST",
     headers: headers(ctx, true),
     body: body,
     action: request.action,
   };
-  // A resent image submission with the gateway task id returns the first
-  // job instead of starting (and charging for) a second one.
+  // Reuse the task ID for upstream operations that accept an idempotency key.
   const key = trimmed(ctx.publicTaskId);
-  if (modelKind(model) === "image" && !viaGateway(ctx) && /^[A-Za-z0-9_:.-]{1,255}$/.test(key)) out.headers["Idempotency-Key"] = key;
+  if ((["image", "hyperframes"].includes(kind) || CLONE_KINDS.includes(kind) || request.action === "agent_message") &&
+      !viaGateway(ctx) && /^[A-Za-z0-9_:.-]{1,255}$/.test(key)) out.headers["Idempotency-Key"] = key;
   return out;
 }
 
@@ -1263,7 +2095,16 @@ export function buildSubmitRequest(ctx) {
 // the price.
 export function parseSubmitResponse(ctx, resp) {
   const object = unwrap(resp.body);
-  const kind = modelKind(upstreamModel(ctx));
+  const kind = taskKind(ctx);
+  if (CLONE_KINDS.includes(kind)) return parseCloneSubmit(ctx, kind, resp.body);
+  if (kind === "agent") return parseAgentSubmit(ctx, ctx.action, object);
+  if (kind === "hyperframes") {
+    const id = trimmed(object.render_id);
+    if (!id) throw new Error("HeyGen did not return a render ID");
+    const options = ctx.requestBody || {};
+    const render = Object.assign({ status: "queued", format: options.format || "mp4" }, object);
+    return { taskId: id, taskData: render, state: { resolution: options.resolution || "1080p", frame_rate: hyperframesFrameRate(options.fps) } };
+  }
   let id = "";
   if (kind === "translation") {
     const ids = Array.isArray(object.video_translation_ids) ? object.video_translation_ids : [];
@@ -1277,7 +2118,10 @@ export function parseSubmitResponse(ctx, resp) {
     id = trimmed(object.video_id);
   }
   if (!id) throw new Error("HeyGen did not return a job id");
-  const result = { taskId: id, taskData: object };
+  // Legacy direct jobs use bare IDs. Prefixing new ones leaves the provider
+  // id intact when the host projects the poll snapshot into a public view.
+  const taskId = kind === "video" && !viaGateway(ctx) ? "video:" + id : id;
+  const result = { taskId: taskId, taskData: object };
   const body = ctx.requestBody || {};
   if (kind === "image") return result;
   if (kind === "video" && isAvatar6(upstreamModel(ctx))) result.state = avatar6Facts(body);
@@ -1291,11 +2135,13 @@ export function extractUsage(ctx) {
   // multiplied by the image count.
   if (ctx.usagePurpose === "billing_ratios" && modelKind(protocolModel(ctx)) !== "image") return null;
   const model = upstreamModel(ctx);
-  return reservedFacts(requestFor(stripModel(ctx.requestBody || {}), model), model);
+  return reservedFacts(requestFor(stripModel(ctx.requestBody || {}), model, ctx.action), model);
 }
 
 export function buildQueryRequest(ctx) {
-  return { url: statusURL(ctx, taskKind(ctx), ctx.taskId), method: "GET", headers: headers(ctx, false) };
+  const kind = taskKind(ctx);
+  if (CLONE_KINDS.includes(kind)) return buildCloneQuery(ctx, kind);
+  return { url: statusURL(ctx, kind, ctx.taskId), method: "GET", headers: headers(ctx, false) };
 }
 
 // Reads the type of the avatar look a video uses (digital twin, studio or
@@ -1320,6 +2166,9 @@ function lookState(ctx) {
 export function parseTaskResult(ctx, body, response) {
   const object = unwrap(body);
   const kind = taskKind(ctx);
+  if (CLONE_KINDS.includes(kind)) return parseClonePoll(ctx, kind, body);
+  if (kind === "agent") return agentTaskResult(ctx, object);
+  if (kind === "hyperframes") return hyperframesTaskResult(ctx, body);
   const status = trimmed(object.status).toLowerCase();
   let result;
   if (status === "waiting" || status === "pending" || status === "queued") result = { status: "QUEUED" };
@@ -1350,7 +2199,27 @@ function settledAvatarType(task, result, model) {
 // the reservation stands.
 export function extractUsageOnComplete(task, result, body) {
   const object = unwrap(body);
-  if (object.status !== "completed") return null;
+  const jobKind = taskKind(task);
+  if (jobKind === "agent") {
+    if (result.status !== "SUCCESS") return null;
+    const state = plainObject(result.plugin_state) || {};
+    const duration = Number(state.video ? state.video.duration : object.duration);
+    if (Number.isFinite(duration) && duration > 0) return { seconds: Math.min(Math.ceil(duration), MAX_FACT_SECONDS) };
+    if (state.video || trimmed(object.video_url)) return null;
+    return { seconds: 0 };
+  }
+  if (jobKind === "hyperframes") {
+    const duration = Number(object.duration);
+    if (object.status !== "completed" || !Number.isFinite(duration) || duration <= 0) return null;
+    const state = plainObject(task.state) || {};
+    return {
+      seconds: Math.min(Math.ceil(duration), MAX_FACT_SECONDS),
+      resolution: object.resolution || state.resolution || "1080p",
+      frame_rate: present(object.fps) || present(object.fps_exact)
+        ? hyperframesFrameRate(object.fps_exact || object.fps) : state.frame_rate || "up_to_30",
+    };
+  }
+  if (CLONE_KINDS.includes(jobKind) || object.status !== "completed") return null;
   // HeyGen Image 1 settles on the images it delivered.
   if (modelKind(protocolModel(task)) === "image") {
     const count = artifactEntries("image", object).length;
@@ -1376,13 +2245,13 @@ export function extractUsageOnComplete(task, result, body) {
 
 export function listArtifacts(task) {
   if (task.status !== "SUCCESS") return [];
-  return artifactEntries(taskKind(task), task.data).map(function (entry) {
+  return artifactEntries(taskKind(task), task.data, task.state).map(function (entry) {
     return { key: entry.key, type: entry.type, mimeType: entry.mimeType };
   });
 }
 
-function artifactURL(kind, data, key) {
-  for (const entry of artifactEntries(kind, data)) {
+function artifactURL(kind, data, key, state) {
+  for (const entry of artifactEntries(kind, data, state)) {
     if (entry.key === key) return entry.url;
   }
   return "";
@@ -1395,13 +2264,19 @@ export function buildContentRequest(ctx) {
   let url = "";
   if (trimmed(ctx.upstreamTaskId)) {
     try {
-      const response = utils.fetch({ url: statusURL(ctx, kind, ctx.upstreamTaskId), headers: headers(ctx, false) });
-      if (response.status === 200) url = artifactURL(kind, response.body, ctx.artifactKey);
+      const state = plainObject(ctx.state) || {};
+      if (kind === "agent" && !viaGateway(ctx) && state.videoId) {
+        url = artifactURL("video", readAgentVideo(ctx, state.videoId), ctx.artifactKey);
+      } else {
+        const request = buildQueryRequest(Object.assign({}, ctx, { taskId: ctx.upstreamTaskId }));
+        const response = utils.fetch(request);
+        if (response.status === 200) url = artifactURL(kind, response.body, ctx.artifactKey);
+      }
     } catch (_error) {
       url = "";
     }
   }
-  if (!url) url = artifactURL(kind, ctx.data, ctx.artifactKey);
+  if (!url) url = artifactURL(kind, ctx.data, ctx.artifactKey, ctx.state);
   if (!url) throw new Error("artifact_not_found");
   return { url: url, method: ctx.clientRequest.method, credentialless: true };
 }
@@ -1598,6 +2473,8 @@ export const protocols = {
     render: function (ctx, task) {
       const object = unwrap(task.data);
       const output = { object: "video" };
+      const details = heygenVideoDetails(object, task.task_id);
+      for (const [field, value] of Object.entries(details)) output[field.slice("heygen_".length)] = value;
       if (Number(object.duration) > 0) output.seconds = String(Math.ceil(Number(object.duration)));
       if (task.status === "FAILURE") output.error = { code: trimmed(object.failure_code) || "video_generation_failed", message: task.fail_reason || failureReason(object) };
       return output;
