@@ -76,6 +76,37 @@ test("voice creation is accepted at 202 and ACTIVE needs no preview media", () =
   assert.throws(() => native.createVoiceClone(json({ mode: "professional", voice_id: "unverified", audio: [media] })), /voice_id/);
 });
 
+test("temporary voice cleanup is pinned to the owner's original successful clone", () => {
+  const intent = native.createVoiceClone(json({ mode: "instant", name: "Ephemeral", audio: [media], temporary: true }));
+  assert.equal(intent.action, "temporary_voice_clone");
+  assert.equal(plugin.buildSubmitRequest(context(intent)).body.temporary, undefined);
+  const parsed = plugin.parseSubmitResponse(context(intent), {body: {data: {voice_id: "voice_1"}}});
+  assert.equal(native.voiceCloneCreated({}, {task_id: "task_1", data: parsed.taskData}).data.temporary, true);
+  const origin = {taskId: "task_1", action: intent.action, status: "SUCCESS", upstreamTaskId: parsed.taskId,
+    data: {data: {voice_id: "voice_1", status: "ACTIVE", preview_audio_url: "https://files.heygen.ai/preview.wav?sig=fixture"}}};
+  const shown = native.voiceCloneStatus({}, {task_id: "task_1", status: "SUCCESS", data: origin.data});
+  assert.equal(shown.data.preview_audio_url, origin.data.data.preview_audio_url);
+  const cleanup = native.cleanupVoice(json({voice_id: "voice_1"}, {voice_id: "task_1"}));
+  assert.deepEqual(cleanup.originTaskIds, ["task_1"]);
+  const driver = context(cleanup, {originTasks: [origin]});
+  const req = plugin.buildSubmitRequest(driver);
+  assert.equal(req.url, BASE + "/v3/models/audio/voices/voice_1");
+  assert.equal(req.method, "DELETE");
+  assert.deepEqual(plugin.extractUsage(driver), {requests: 0});
+  const done = plugin.parseSubmitResponse(driver, {body: {data: {status: "ok"}}});
+  assert.equal(done.immediate.status, "SUCCESS");
+  assert.equal(native.voiceCleaned({}, {data: done.taskData}).data.status, "ok");
+  for (const change of [{action:"voice_clone"}, {status:"FAILURE"}, {taskId:"other"}, {upstreamTaskId:"voice:other"},
+      {data:{voice_id:"other",status:"ACTIVE"}}, {data:{voice_id:"voice_1",status:"PENDING"}}]) {
+    assert.throws(() => plugin.buildSubmitRequest({...driver, originTasks:[{...origin,...change}]}));
+  }
+  assert.throws(() => plugin.buildSubmitRequest(context(cleanup)));
+  assert.throws(() => plugin.parseSubmitResponse(driver, {body:{data:{status:"failed"}}}));
+  const middle = plugin.buildSubmitRequest({...driver, upstream:{kind:"new_api"}, originTasks:[{...origin,upstreamTaskId:"voice:task_mid"}]});
+  assert.equal(middle.method, "POST");
+  assert.equal(middle.url, BASE + "/byaiden_heygen/v3/models/audio/voices/task_mid/cleanup");
+});
+
 test("a professional voice uses all recordings while photo clones use image media", () => {
   const inlineAudio = { type: "base64", media_type: "audio/wav", data: "UklGRg==" };
   const intent = native.createVoiceClone(json({ mode: "professional", language: "zh", audio: [media, inlineAudio] }));

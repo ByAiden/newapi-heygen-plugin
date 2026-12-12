@@ -1,12 +1,16 @@
 ---
 changelogVersion: 1
 plugin: "byaiden_heygen"
-version: "1.4.1"
+version: "1.5.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.5.0]
+
+- Added signed voice previews and owner-bound cleanup of explicitly temporary instant voices. Existing clones are not eligible.
 
 ## [1.4.1]
 

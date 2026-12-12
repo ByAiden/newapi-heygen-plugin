@@ -78,7 +78,7 @@ export const meta = {
     "en": "HeyGen avatars, voice cloning, Video Agent, HyperFrames and media generation",
     "zh": "HeyGen 形象和音色克隆、Video Agent、HyperFrames 与媒体生成"
   },
-  "version": "1.4.1",
+  "version": "1.5.0",
   "author": {
     "name": "ByAiden",
     "url": "https://github.com/ByAiden"
@@ -629,6 +629,13 @@ export const meta = {
     },
     {
       "method": "POST",
+      "path": "/v3/models/audio/voices/:voice_id/cleanup",
+      "type": "submit",
+      "decode": "cleanupVoice",
+      "render": "voiceCleaned"
+    },
+    {
+      "method": "POST",
       "path": "/v3/video-agents",
       "type": "submit",
       "decode": "createAgent",
@@ -1108,6 +1115,7 @@ function modelKind(model) {
 }
 
 function actionKind(action) {
+  if (action === "temporary_voice_clone") return "voice_clone";
   if (action === "avatar_video" || action === "talking_photo") return "video";
   if (action === "video_translation") return "translation";
   if (action === "lipsync") return "lipsync";
@@ -1475,7 +1483,8 @@ function avatarConsentRequest(source) {
 
 function voiceCloneRequest(source) {
   const mode = enumValue(source.mode, "mode", ["instant", "professional"]);
-  const allowed = ["model", "mode", "name", "language", "audio"];
+  const allowed = ["model", "mode", "name", "language", "audio", "temporary"];
+  if (present(source.temporary) && (mode !== "instant" || typeof source.temporary !== "boolean")) throw new Error("temporary requires an instant voice");
   if (mode === "instant") allowed.push("remove_background_noise", "gender", "age", "similarity", "image");
   rejectUnknown(source, allowed);
   const body = { mode: mode };
@@ -1511,7 +1520,26 @@ function voiceCloneRequest(source) {
     const removeNoise = optionalBoolean(source.remove_background_noise, "remove_background_noise");
     if (removeNoise !== undefined) body.remove_background_noise = removeNoise;
   }
-  return { action: "voice_clone", body: body };
+  if (source.temporary === true) body.temporary = true;
+  return { action: body.temporary ? "temporary_voice_clone" : "voice_clone", body: body };
+}
+
+function cleanupRequest(ctx) {
+  const input = ctx.requestBody || {};
+  const origin = Array.isArray(ctx.originTasks) && ctx.originTasks.find((t) => t.taskId === input.clone_task_id);
+  if (!origin || origin.action !== "temporary_voice_clone" || origin.status !== "SUCCESS") throw new Error("owned temporary voice required");
+  const data = unwrap(origin.data);
+  const id = trimmed(data.voice_id);
+  const upstream = cloneUpstreamID(origin.upstreamTaskId, "voice");
+  if (data.status !== "ACTIVE" || !/^[A-Za-z0-9_-]{1,192}$/.test(id) || id !== input.voice_id ||
+      !trimmed(origin.upstreamTaskId).startsWith("voice:") || !/^[A-Za-z0-9_-]{1,192}$/.test(upstream) ||
+      (!viaGateway(ctx) && upstream !== id)) throw new Error("voice identity mismatch");
+  const chained = viaGateway(ctx);
+  const out = { url: apiRoot(ctx) + VOICE_CLONE_PATH + "/" + upstream + (chained ? "/cleanup" : ""),
+    method: chained ? "POST" : "DELETE", headers: headers(ctx, chained), action: "voice_cleanup" };
+  out.headers["Idempotency-Key"] = "voice-cleanup:" + origin.taskId;
+  if (chained) out.body = {model: VOICE_CLONE_MODEL, voice_id: id};
+  return out;
 }
 
 function avatarLook(value) {
@@ -1566,7 +1594,9 @@ function parseCloneSubmit(ctx, kind, value) {
     prefix = "voice";
   }
   if (!trimmed(id)) throw new Error("HeyGen did not return a resource ID for " + kind);
-  return { taskId: prefix + ":" + id, taskData: data };
+  const temporary = ctx.action === "temporary_voice_clone";
+  if (temporary && viaGateway(ctx) && data.temporary !== true) throw new Error("upstream did not confirm temporary voice");
+  return { taskId: prefix + ":" + id, taskData: temporary ? {...data, temporary: true} : data };
 }
 
 function buildCloneQuery(ctx, kind) {
@@ -1699,14 +1729,32 @@ const cloneNative = {
   },
   voiceCloneCreated: function (ctx, task) {
     const data = unwrap(task.data);
-    return { data: { task_id: task.task_id, voice_id: data.voice_id, status: trimmed(data.status) || "PENDING" } };
+    const out = { task_id: task.task_id, voice_id: data.voice_id, status: trimmed(data.status) || "PENDING" };
+    if (data.temporary === true) out.temporary = true;
+    return { data: out };
+  },
+  cleanupVoice: function (ctx) {
+    const source = jsonBody(ctx);
+    rejectUnknown(source, ["model", "voice_id"]);
+    const taskId = requiredString(ctx.params && ctx.params.voice_id, "voice task");
+    if (!/^task_[A-Za-z0-9_-]{1,187}$/.test(taskId)) throw new Error("public clone task required");
+    const intent = submitIntent(bodyModel(source, VOICE_CLONE_MODEL, "voice_clone"), {action: "voice_cleanup",
+      body: {clone_task_id: taskId, voice_id: requiredString(source.voice_id, "voice_id")}});
+    intent.originTaskIds = [taskId];
+    return intent;
+  },
+  voiceCleaned: function (ctx, task) {
+    if (unwrap(task.data).status !== "ok" || task.status === "FAILURE") throw new Error("cleanup unconfirmed");
+    return {data:{status:"ok"}};
   },
   voiceCloneStatus: function (ctx, task) {
     const data = unwrap(task.data);
     if (!trimmed(data.voice_id)) throw new Error("task is not a cloned voice");
     const out = cloneFields(data, ["voice_id", "mode", "name", "language", "gender", "status", "created_at", "failure_reason", "tags", "locale"]);
     const preview = ctx.artifacts && ctx.artifacts["voice-preview"];
-    if (preview && preview.url) out.preview_audio_url = preview.url;
+    const direct = task.status === "SUCCESS" && data.status === "ACTIVE" && directMediaURL(data.preview_audio_url);
+    if (direct) out.preview_audio_url = direct;
+    else if (preview && preview.url) out.preview_audio_url = preview.url;
     out.task_id = task.task_id;
     if (task.status === "FAILURE") {
       out.status = "FAILED";
@@ -2092,12 +2140,14 @@ function stripModel(body) {
 
 export function buildSubmitRequest(ctx) {
   const model = upstreamModel(ctx);
+  if (ctx.action === "voice_cleanup" && model === VOICE_CLONE_MODEL) return cleanupRequest(ctx);
   const request = requestFor(stripModel(ctx.requestBody || {}), model, ctx.action);
   const kind = actionKind(request.action) || modelKind(model);
   const target = CLONE_KINDS.includes(kind) ? cloneSubmitTarget(ctx, kind, request.body)
     : kind === "agent" ? agentSubmitTarget(ctx, request)
       : { path: PATHS[kind], body: request.body };
   const body = target.body;
+  if (kind === "voice_clone" && !viaGateway(ctx)) delete body.temporary;
   // Avatar 6 has to be named on image requests too, and its resolution is
   // sent even when it is the default, so what renders is what was reserved.
   if (modelKind(model) === "video" && (body.type === "avatar" || isAvatar6(model))) body.engine = Object.assign({}, body.engine, { type: ENGINES[model] });
@@ -2123,6 +2173,10 @@ export function buildSubmitRequest(ctx) {
 // the price.
 export function parseSubmitResponse(ctx, resp) {
   const object = unwrap(resp.body);
+  if (ctx.action === "voice_cleanup") {
+    if (object.status !== "ok") throw new Error("voice cleanup unconfirmed");
+    return {taskId: "cleanup:" + ctx.publicTaskId, taskData: {status:"ok"}, immediate: {status:"SUCCESS", progress:"100%"}};
+  }
   const kind = taskKind(ctx);
   if (CLONE_KINDS.includes(kind)) return parseCloneSubmit(ctx, kind, resp.body);
   if (kind === "agent") return parseAgentSubmit(ctx, ctx.action, object);
@@ -2162,6 +2216,7 @@ export function extractUsage(ctx) {
   // Per-second billing has no ratio to scale; a per-call image price is
   // multiplied by the image count.
   if (ctx.usagePurpose === "billing_ratios" && modelKind(protocolModel(ctx)) !== "image") return null;
+  if (ctx.action === "voice_cleanup") return {requests: 0};
   const model = upstreamModel(ctx);
   return reservedFacts(requestFor(stripModel(ctx.requestBody || {}), model, ctx.action), model);
 }

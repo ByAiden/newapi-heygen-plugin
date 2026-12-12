@@ -1,10 +1,14 @@
 ---
 changelogVersion: 1
 plugin: "byaiden_heygen"
-version: "1.4.1"
+version: "1.5.0"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.5.0]
+
+- 支持官方音色试听直链及临时即时音色清理，校验原任务归属和音色身份，不清理历史克隆。
 
 ## [1.4.1]
 

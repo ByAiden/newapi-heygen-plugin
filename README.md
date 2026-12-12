@@ -49,7 +49,9 @@ Avatar and voice ids come from HeyGen's list endpoints (`GET /v3/avatars/looks`,
 
 ## Avatar cloning, voice cloning, Video Agent and HyperFrames
 
-Upload and activate plugin 1.4.1, then add the models below to the channel. Call the gateway with your New API token. A restricted HeyGen API key needs read and write permission for the operations you enable. Follow-up turns and avatar consent use the original channel. Keep the keys on that channel in the same HeyGen workspace.
+Upload and activate plugin 1.5.0, then add the models below to the channel. Call the gateway with your New API token. A restricted HeyGen API key needs read and write permission for the operations you enable. Follow-up turns, temporary voice cleanup and avatar consent use the original channel. Keep the keys on that channel in the same HeyGen workspace.
+
+Only disposable instant voices should set `temporary:true`. Archive the optional signed `preview_audio_url` privately before cleanup. After final rendering, POST `{"model":"heygen-voice-clone","voice_id":"original-voice-id"}` to `/byaiden_heygen/v3/models/audio/voices/{cloneTaskId}/cleanup` with the same account, correlation ID and a stable cleanup idempotency key. Only an owned, successful, ACTIVE temporary clone with matching IDs is eligible. Confirm `data.status=ok`. Upgrade inner gateways first and verify DELETE permission and zero-request billing before enabling callers.
 
 | Model | Submit | Query |
 | --- | --- | --- |

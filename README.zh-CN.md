@@ -48,7 +48,9 @@ HeyGen 路径同时在 `/byaiden_heygen` 前缀下提供。OpenAI 风格的视�
 
 ## 形象克隆、音色克隆、Video Agent 和 HyperFrames
 
-将插件上传并启用为 1.4.1，然后在渠道中添加下表的模型。使用 New API 令牌调用这些接口。启用限制权限的 HeyGen 密钥时，给所用操作配置对应的读写权限。形象授权和 Video Agent 续聊使用创建任务时的渠道，渠道内的密钥应属于同一个 HeyGen 工作区。
+将插件上传并启用为 1.5.0，然后在渠道中添加下表的模型。使用 New API 令牌调用这些接口。启用限制权限的 HeyGen 密钥时，给所用操作配置对应的读写权限。形象授权、临时音色清理和 Video Agent 续聊使用创建任务时的渠道，渠道内的密钥应属于同一个 HeyGen 工作区。
+
+仅一次性口播在即时克隆时发送 `temporary:true`。成功查询可取得限时的官方 `preview_audio_url`，请先私有归档。最终视频成功后，由后台用原令牌向 `/byaiden_heygen/v3/models/audio/voices/{克隆任务号}/cleanup` 提交 POST，正文为 `{"model":"heygen-voice-clone","voice_id":"原音色标识"}`，沿用关联号和独立的固定清理幂等键。网关校验来源任务归属及渠道，插件只对成功、ACTIVE、标记为临时且标识一致的音色调用官方 DELETE。仅 `data.status=ok` 确认清理。插件申报 `requests=0`，部署时需验证渠道计费表达式和密钥的删除权限。级联网关从最内层开始全部升级，再发布调用方。普通音色和历史任务不适用。
 
 | 模型 | 创建 | 查询 |
 | --- | --- | --- |
