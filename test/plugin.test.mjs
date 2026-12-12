@@ -196,7 +196,9 @@ test("artifacts, download and presenters", () => {
   assert.equal(fallback.url, "https://cdn/s.srt");
   assert.throws(() => plugin.buildContentRequest(Object.assign(driver({ action: "avatar_video", model: "heygen-avatar-iv" }), { artifactKey: "audio", data, upstreamTaskId: "", clientRequest: { method: "GET", headers: {} } })), /artifact_not_found/);
   const shown = native.videoStatus({ artifacts: { video: { url: "https://gw/video" } } }, { task_id: "task_pub", status: "SUCCESS", data });
-  assert.deepEqual(shown, { data: { id: "task_pub", status: "completed", duration: 5, video_url: "https://gw/video", heygen_video_id: "vid_1", heygen_video_url: "https://cdn/v.mp4?sig=1" } });
+  assert.deepEqual(shown, { data: { id: "task_pub", status: "completed", duration: 5,
+    video_url: data.data.video_url, heygen_video_id: "vid_1", heygen_video_url: data.data.video_url,
+    thumbnail_url: data.data.thumbnail_url, heygen_thumbnail_url: data.data.thumbnail_url, gateway_video_url: "https://gw/video" } });
   const gatewayFailed = native.videoStatus({ artifacts: {} }, { task_id: "task_pub", status: "FAILURE", fail_reason: "timeout", data: { data: { status: "processing" } } });
   assert.equal(gatewayFailed.data.status, "failed");
   assert.equal(gatewayFailed.data.failure_code, "gateway_failed");
@@ -313,6 +315,23 @@ test("new_api: avatar video goes to the middle gateway's native route with Beare
   assert.deepEqual(plugin.extractUsageOnComplete(q, result, rendered), plugin.extractUsageOnComplete(query("heygen-avatar-iv", "avatar_video", { state: { avatar_id: "look_1" } }), {}, vendorDone));
   const outer = { task_id: "task_outer", status: "SUCCESS", data: rendered, action: "avatar_video", model: "heygen-avatar-iv", upstreamModel: "heygen-avatar-iv" };
   assert.deepEqual(plugin.listArtifacts(outer).map((a) => a.key), ["video", "thumbnail"]);
+});
+
+test("native video keeps signed media across gateway hops and rewritten IDs", () => {
+  const video = "https://resource2.heygen.ai/v.mp4?sig=a%2Bb%3D&expires=123";
+  const thumb = "https://files.heygen.ai/thumb.jpg?sig=abc";
+  const media = { id: "task_mid", status: "completed", video_url: video, thumbnail_url: thumb };
+  const middle = native.videoStatus({}, { task_id: "task_mid", status: "SUCCESS", data: { data: media } });
+  assert.equal(middle.data.video_url, video);
+  assert.equal(middle.data.thumbnail_url, thumb);
+  const ctx = { artifacts: { video: { url: "https://outer.example/video" } } };
+  const old = { ...middle.data, video_url: "https://middle.example/v1/tasks/task_mid/artifacts/video/content?access=x" };
+  const outer = native.videoStatus(ctx, { task_id: "task_outer", status: "SUCCESS", data: { data: old } });
+  assert.equal(outer.data.id, "task_outer");
+  assert.equal(outer.data.video_url, video);
+  assert.equal(outer.data.gateway_video_url, ctx.artifacts.video.url);
+  assert.equal(outer.data.thumbnail_url, thumb);
+  assert.equal(outer.data.heygen_video_id, undefined);
 });
 
 test("new_api: content is the middle gateway's signed download, re-read with Bearer", () => {

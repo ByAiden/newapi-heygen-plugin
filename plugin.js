@@ -78,7 +78,7 @@ export const meta = {
     "en": "HeyGen avatars, voice cloning, Video Agent, HyperFrames and media generation",
     "zh": "HeyGen 形象和音色克隆、Video Agent、HyperFrames 与媒体生成"
   },
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": {
     "name": "ByAiden",
     "url": "https://github.com/ByAiden"
@@ -1318,9 +1318,31 @@ function failureReason(data) {
   return message || code || "HeyGen job failed";
 }
 
-// The native response retains the gateway artifact links and carries the
-// official video details in separate fields.
-function heygenVideoDetails(object, taskId) {
+// A chained gateway may have already replaced the original media with its
+// own /content URL. Never label that address as a HeyGen download.
+function directMediaURL(value) {
+  if (typeof value !== "string") return "";
+  const url = trimmed(value);
+  if (!/^https:\/\/[a-z0-9.-]+(?::443)?\/[^\s\\#]+$/i.test(url)) return "";
+  if (/\/v1\/(?:tasks\/[^/]+\/artifacts\/[^/]+|videos\/[^/]+)\/content(?:\?|$)/i.test(url)) return "";
+  return url;
+}
+
+function presentMedia(out, object, artifacts) {
+  const chained = /^(task_|resp_)/i.test(trimmed(object.id || object.render_id));
+  for (const key of ["video", "thumbnail"]) {
+    const field = key + "_url";
+    const gateway = artifacts && artifacts[key] && trimmed(artifacts[key].url);
+    const raw = directMediaURL(object[field]);
+    const legacyCDN = /^https:\/\/(?:[a-z0-9-]+\.)+heygen\.(?:ai|com)\//i.test(raw);
+    const direct = directMediaURL(object["heygen_" + field]) || (!chained || legacyCDN ? raw : "");
+    if (gateway) out["gateway_" + field] = gateway;
+    if (direct) out["heygen_" + field] = direct;
+    if (direct || gateway) out[field] = direct || gateway;
+  }
+}
+
+function heygenVideoDetails(object, taskId, includeDownload) {
   const official = {};
   const pageURL = trimmed(object.heygen_video_page_url || object.video_page_url);
   if (/^https:\/\/app\.heygen\.com\//i.test(pageURL)) official.heygen_video_page_url = pageURL;
@@ -1336,10 +1358,12 @@ function heygenVideoDetails(object, taskId) {
   else if (directPoll) official.heygen_video_id = polledId;
   else if (dashboard && isProviderId(dashboard[1])) official.heygen_video_id = dashboard[1];
 
-  const rawVideoURL = trimmed(object.video_url);
-  const legacyCDN = /^https:\/\/(?:[a-z0-9-]+\.)+heygen\.ai\//i.test(rawVideoURL);
-  const videoURL = trimmed(object.heygen_video_url) || (directPoll || legacyCDN ? rawVideoURL : "");
-  if (/^https:\/\//i.test(videoURL)) official.heygen_video_url = videoURL;
+  if (includeDownload) {
+    const rawVideoURL = trimmed(object.video_url);
+    const legacyCDN = /^https:\/\/(?:[a-z0-9-]+\.)+heygen\.ai\//i.test(rawVideoURL);
+    const videoURL = trimmed(object.heygen_video_url) || (directPoll || legacyCDN ? rawVideoURL : "");
+    if (/^https:\/\//i.test(videoURL)) official.heygen_video_url = videoURL;
+  }
   return official;
 }
 
@@ -1358,6 +1382,7 @@ function publicJob(kind, data, taskId, artifacts) {
   }
   const urlFields = { video: "video_url", audio: "audio_url", "captions-srt": "srt_caption_url", "captions-vtt": "vtt_caption_url", captions: "caption_url", "captioned-video": "captioned_video_url", subtitles: "subtitle_url", thumbnail: "thumbnail_url" };
   for (const entry of artifactEntries(kind, data)) {
+    if (kind === "video" && (entry.key === "video" || entry.key === "thumbnail")) continue;
     const artifact = artifacts ? artifacts[entry.key] : null;
     if (artifact && trimmed(artifact.url)) out[urlFields[entry.key]] = trimmed(artifact.url);
   }
@@ -1402,7 +1427,11 @@ function statusPresenter(kind) {
       reply.data.failure_message = task.fail_reason || "HeyGen job failed";
       return reply;
     }
-    return jobView(kind, task.data, task.task_id, ctx.artifacts);
+    const reply = jobView(kind, task.data, task.task_id, ctx.artifacts);
+    if (kind === "video" && task.status === "SUCCESS" && vendorStatus === "completed") {
+      presentMedia(reply.data, unwrap(task.data), ctx.artifacts);
+    }
+    return reply;
   };
 }
 
@@ -1804,7 +1833,7 @@ function hyperframesTaskResult(ctx, data) {
   return { status: "UNKNOWN", reason: "unrecognized status: " + status };
 }
 
-function publicHyperframesJob(data, taskId, artifacts) {
+function publicHyperframesJob(data, taskId) {
   const object = unwrap(data);
   const out = { render_id: taskId };
   for (const key of [
@@ -1813,10 +1842,6 @@ function publicHyperframesJob(data, taskId, artifacts) {
     "created_at", "completed_at", "failure_code", "failure_message", "failure_detail",
   ]) {
     if (object[key] !== undefined) out[key] = object[key];
-  }
-  for (const key of ["video", "thumbnail"]) {
-    const artifact = artifacts && artifacts[key];
-    if (artifact && trimmed(artifact.url)) out[key + "_url"] = trimmed(artifact.url);
   }
   return { data: out };
 }
@@ -1994,7 +2019,10 @@ export const native = {
   hyperframesStatus: function (ctx, task) {
     const object = unwrap(task.data);
     if (!trimmed(object.render_id)) throw new Error("task is not a HyperFrames render");
-    const reply = publicHyperframesJob(task.data, task.task_id, ctx.artifacts);
+    const reply = publicHyperframesJob(task.data, task.task_id);
+    if (task.status === "SUCCESS" && object.status === "completed") {
+      presentMedia(reply.data, object, ctx.artifacts);
+    }
     if (!reply.data.status) reply.data.status = "queued";
     if (task.status === "FAILURE") {
       reply.data.status = "failed";
@@ -2473,7 +2501,7 @@ export const protocols = {
     render: function (ctx, task) {
       const object = unwrap(task.data);
       const output = { object: "video" };
-      const details = heygenVideoDetails(object, task.task_id);
+      const details = heygenVideoDetails(object, task.task_id, true);
       for (const [field, value] of Object.entries(details)) output[field.slice("heygen_".length)] = value;
       if (Number(object.duration) > 0) output.seconds = String(Math.ceil(Number(object.duration)));
       if (task.status === "FAILURE") output.error = { code: trimmed(object.failure_code) || "video_generation_failed", message: task.fail_reason || failureReason(object) };

@@ -103,7 +103,7 @@ test("HyperFrames polls by upstream render ID and maps terminal states", () => {
   assert.equal(parse({ status: "future" }).status, "UNKNOWN");
 });
 
-test("HyperFrames exposes the MOV and thumbnail through gateway artifact URLs", () => {
+test("HyperFrames returns signed MOV and thumbnail URLs with separate gateway downloads", () => {
   const task = { task_id: "task_public", status: "SUCCESS", model, upstreamModel: model, action, data: completed };
   assert.deepEqual(plugin.listArtifacts(task), [
     { key: "video", type: "video", mimeType: "video/quicktime" },
@@ -114,10 +114,33 @@ test("HyperFrames exposes the MOV and thumbnail through gateway artifact URLs", 
   const artifacts = { video: { url: "https://gateway.example/video" }, thumbnail: { url: "https://gateway.example/thumb" } };
   const { data } = plugin.native[get.render]({ artifacts }, task);
   assert.equal(data.render_id, "task_public");
-  assert.equal(data.video_url, "https://gateway.example/video");
-  assert.equal(data.thumbnail_url, "https://gateway.example/thumb");
+  assert.equal(data.video_url, completed.data.video_url);
+  assert.equal(data.heygen_video_url, completed.data.video_url);
+  assert.equal(data.thumbnail_url, completed.data.thumbnail_url);
+  assert.equal(data.gateway_video_url, artifacts.video.url);
+  assert.equal(data.gateway_thumbnail_url, artifacts.thumbnail.url);
   assert.equal(data.fps_exact, "30000/1001");
   assert.deepEqual(data.reference_background, { kind: "solid", rgb: [0, 1, 2] });
+});
+
+test("only successful native video and render queries return direct media", () => {
+  for (const render of [plugin.native.videoStatus, plugin.native.hyperframesStatus]) {
+    const task = { task_id: "task_pub", status: "SUCCESS", data: completed };
+    assert.equal(render({}, task).data.video_url, completed.data.video_url);
+    for (const status of ["IN_PROGRESS", "FAILURE"]) {
+      const reply = render({}, { ...task, status }).data;
+      for (const key of ["video_url", "thumbnail_url", "heygen_video_url", "heygen_thumbnail_url"]) {
+        assert.equal(reply[key], undefined);
+      }
+    }
+    const gateway = "https://outer.example/video";
+    for (const url of ["http://cdn.example/file", "https://user:pass@cdn.example/file", "https://middle.example/v1/tasks/task_mid/artifacts/video/content?access=x"]) {
+      const data = { ...completed.data, video_url: url };
+      const result = render({ artifacts: { video: { url: gateway } } }, { ...task, data: { data } }).data;
+      assert.equal(result.video_url, gateway);
+      assert.equal(result.heygen_video_url, undefined);
+    }
+  }
 });
 
 test("HyperFrames can submit and poll through a second New API gateway", () => {

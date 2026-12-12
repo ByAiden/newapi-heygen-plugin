@@ -42,13 +42,13 @@ locale: zh-CN
 | `POST /v3/models/images` | HeyGen 原生请求体：`identity_images`（1 到 5 张）、最长 16,000 字符的 `prompt` 和/或一项 `reference_images`、`aspect_ratio`、`num_images`（1 到 5，默认 1）和 `seed`。 | `heygen-image-1` |
 | `GET /v3/models/images/{generation_id}` | 查询图片生成任务。每张图片带网关下载地址、`width`、`height` 和 `seed`。 | `heygen-image-1` |
 
-HeyGen 路径同时在 `/byaiden_heygen` 前缀下提供。OpenAI 风格的视频通过 `GET /v1/videos/{task_id}` 轮询，从 `GET /v1/videos/{task_id}/content` 下载。HeyGen 原生查询接口的返回中，视频、字幕、音频、封面和生成图片的地址都换成网关下载地址。
+HeyGen 路径同时在 `/byaiden_heygen` 前缀下提供。OpenAI 风格的视频通过 `GET /v1/videos/{task_id}` 轮询，从 `GET /v1/videos/{task_id}/content` 下载。原生视频生成与 HyperFrames 查询优先返回官方视频和封面直链；字幕、音频和生成图片仍使用网关下载地址。
 
 数字人形象和声音的 ID 来自 HeyGen 的列表接口（`GET /v3/avatars/looks`、`GET /v3/models/audio/voices`），插件不代理这些接口，请在 HeyGen 应用中或直接用 API Key 查询。选择引擎前请查看形象的 `supported_api_engines`，形象不支持的引擎会被 HeyGen 拒绝。
 
 ## 形象克隆、音色克隆、Video Agent 和 HyperFrames
 
-将插件上传并启用为 1.4.0，然后在渠道中添加下表的模型。使用 New API 令牌调用这些接口。启用限制权限的 HeyGen 密钥时，给所用操作配置对应的读写权限。形象授权和 Video Agent 续聊使用创建任务时的渠道，渠道内的密钥应属于同一个 HeyGen 工作区。
+将插件上传并启用为 1.4.1，然后在渠道中添加下表的模型。使用 New API 令牌调用这些接口。启用限制权限的 HeyGen 密钥时，给所用操作配置对应的读写权限。形象授权和 Video Agent 续聊使用创建任务时的渠道，渠道内的密钥应属于同一个 HeyGen 工作区。
 
 | 模型 | 创建 | 查询 |
 | --- | --- | --- |
@@ -68,7 +68,9 @@ HeyGen 路径同时在 `/byaiden_heygen` 前缀下提供。OpenAI 风格的视�
 
 视频接口的 `id` 仍用于 `GET /v1/videos/{id}` 和 `GET /v1/videos/{id}/content`。查询响应在有值时还会返回 `video_id`（HeyGen 官方视频 ID）、`video_page_url`（HeyGen 应用页面）和 `video_url`（临时签名下载地址）。页面按 HeyGen 的权限打开，签名过期后可继续用网关的 `/content` 下载。原版 New API 的 `POST /v1/videos` 创建回执提供网关 ID。如果提交时就需要官方 ID，请用插件原生接口 `POST /byaiden_heygen/v3/videos` 并读取 `data.heygen_video_id`。
 
-对于已完成的历史任务，插件从保存的响应读取官方字段，也可以从 `app.heygen.com/videos/{video_id}` 形式的 HeyGen 管理页面地址恢复官方 ID。链接以已保存的 HeyGen 查询结果为准。历史级联任务需要中间网关当时已经保存或返回官方字段。原生查询返回的官方字段带 `heygen_` 前缀，其原有 `video_url` 仍指向网关。
+`GET /byaiden_heygen/v3/videos/{task_id}` 与 `GET /byaiden_heygen/v3/hyperframes/renders/{task_id}` 仍使用网关令牌和公开任务 ID。任务成功后，`data.video_url` 和 `data.thumbnail_url` 优先使用 HeyGen 签名直链，另以 `heygen_video_url`、`heygen_thumbnail_url` 标明来源。网关制品地址保留在 `gateway_video_url`、`gateway_thumbnail_url`，没有可识别直链时才用于对应主字段。下载直链时不要发送网关令牌，也不要记录签名参数。
+
+升级后可用原任务 ID 复查，确认 `data.status=completed` 且 `data.video_url` 与 `data.heygen_video_url` 相同，再验证能读取视频。查询不会刷新已保存的签名；历史级联任务如果没有保存官方链接，插件无法还原。可尝试网关制品下载刷新过期地址。`app.heygen.com/videos/{video_id}` 形式的管理页面只用于恢复官方 ID。
 
 ## 计费
 

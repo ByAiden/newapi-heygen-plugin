@@ -43,13 +43,13 @@ The plugin targets HeyGen's v3 API only. The v1 and v2 endpoints (`/v2/video/gen
 | `POST /v3/models/images` | HeyGen's own body: `identity_images` (1 to 5), a `prompt` of up to 16,000 characters and/or one `reference_images` entry, `aspect_ratio`, `num_images` (1 to 5, default 1) and `seed`. | `heygen-image-1` |
 | `GET /v3/models/images/{generation_id}` | Reads an image generation. Each image comes with its gateway download address, `width`, `height` and `seed`. | `heygen-image-1` |
 
-The HeyGen paths are also served under `/byaiden_heygen`. For OpenAI-style videos, clients poll `GET /v1/videos/{task_id}` and download from `GET /v1/videos/{task_id}/content`. On HeyGen's own query paths the reply carries gateway download addresses for the video, captions, subtitles, audio, thumbnail and generated images.
+The HeyGen paths are also served under `/byaiden_heygen`. For OpenAI-style videos, clients poll `GET /v1/videos/{task_id}` and download from `GET /v1/videos/{task_id}/content`. Native video generation and HyperFrames queries prefer direct video and thumbnail links. Captions, subtitles, audio and generated images still use gateway downloads.
 
 Avatar and voice ids come from HeyGen's list endpoints (`GET /v3/avatars/looks`, `GET /v3/models/audio/voices`), which the plugin does not proxy; look them up in the HeyGen app or with the API key directly. Before choosing an engine, check `supported_api_engines` on the look; HeyGen rejects an engine the look does not support.
 
 ## Avatar cloning, voice cloning, Video Agent and HyperFrames
 
-Upload and activate plugin 1.4.0, then add the models below to the channel. Call the gateway with your New API token. A restricted HeyGen API key needs read and write permission for the operations you enable. Follow-up turns and avatar consent use the original channel. Keep the keys on that channel in the same HeyGen workspace.
+Upload and activate plugin 1.4.1, then add the models below to the channel. Call the gateway with your New API token. A restricted HeyGen API key needs read and write permission for the operations you enable. Follow-up turns and avatar consent use the original channel. Keep the keys on that channel in the same HeyGen workspace.
 
 | Model | Submit | Query |
 | --- | --- | --- |
@@ -69,7 +69,9 @@ Shared channels use public media URLs or inline Base64. Configure usage expressi
 
 Continue to pass the gateway `id` to `GET /v1/videos/{id}` and `GET /v1/videos/{id}/content`. The query also includes the provider's `video_id`, `video_page_url` and temporary signed `video_url` when available. The app page follows HeyGen's access rules. The gateway's `/content` endpoint can refresh the download after the signature expires. The standard `POST /v1/videos` receipt returns the gateway ID. Use the plugin's native `POST /byaiden_heygen/v3/videos` if the create receipt must include `data.heygen_video_id`.
 
-For historical tasks, the plugin uses the stored HeyGen fields and can also recover the ID from a saved HeyGen dashboard page at `app.heygen.com/videos/{video_id}`. Links depend on the saved upstream response. Historical chained tasks need the middle gateway to have recorded or returned the official fields. Native query responses prefix these fields with `heygen_` and retain the gateway's existing download URL.
+Use the gateway token and public task ID for `GET /byaiden_heygen/v3/videos/{task_id}` and `GET /byaiden_heygen/v3/hyperframes/renders/{task_id}`. On success, `data.video_url` and `data.thumbnail_url` prefer the signed HeyGen links, also exposed as `heygen_video_url` and `heygen_thumbnail_url`. Gateway downloads remain available as `gateway_video_url` and `gateway_thumbnail_url` and serve as fallbacks. Never forward the gateway token to a media host or log signed URLs.
+
+After upgrading, query a completed task by its original ID, compare `data.video_url` with `data.heygen_video_url`, then check that the video is readable. Queries do not refresh stored signatures. Historical chained tasks cannot recover links the middle gateway never returned. Try the gateway artifact download to refresh an expired link. A saved dashboard page at `app.heygen.com/videos/{video_id}` can recover the official ID only.
 
 ## Billing
 

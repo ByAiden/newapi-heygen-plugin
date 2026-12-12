@@ -1,12 +1,16 @@
 ---
 changelogVersion: 1
 plugin: "byaiden_heygen"
-version: "1.3.0"
+version: "1.4.1"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.4.1]
+
+- Completed native video and HyperFrames queries prefer signed HeyGen video and thumbnail URLs. Gateway downloads remain separate fallbacks. Public task IDs and usage accounting are unchanged.
 
 ## [1.3.0]
 

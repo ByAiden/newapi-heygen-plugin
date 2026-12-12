@@ -1,10 +1,14 @@
 ---
 changelogVersion: 1
 plugin: "byaiden_heygen"
-version: "1.3.0"
+version: "1.4.1"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.4.1]
+
+- 原生视频和 HyperFrames 查询成功后优先返回 HeyGen 视频和封面签名直链，单独保留网关备用下载地址。公开任务 ID 和计费逻辑不变。
 
 ## [1.3.0]
 
